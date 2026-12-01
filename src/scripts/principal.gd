@@ -1,84 +1,80 @@
 extends Node3D
-## Rota dos Asteroides: cena principal.
-## Controla os estados do jogo (título, jogando, pausado, fim), cria asteroides e
-## cristais, testa as colisões, conta pontos e vidas, aumenta a dificuldade com o tempo
-## e move a câmera.
+## Controla a história de "Estática em Serra Fria": estados do jogo, objetivos,
+## interações com pessoas e objetos, cenas de susto, câmera da tela de título,
+## estática na tela e o modo demonstração.
 ##
-## Argumentos opcionais na linha de comando (depois de "--"):
-##   --demo  liga o piloto automático (modo demonstração usado para gravar o vídeo)
-##   --log   escreve no console os eventos da partida
+## Linha de comando (depois de "--"):
+##   --demo  liga o piloto automático (usado para gravar o vídeo)
+##   --log   imprime no console os eventos da história
+##   --fotos=3,40,90 --pasta-fotos=C:/pasta  salva a tela nesses segundos (para o README)
 
-const Asteroide := preload("res://scripts/asteroide.gd")
-const Tiro := preload("res://scripts/tiro.gd")
-const Cristal := preload("res://scripts/cristal.gd")
-const Explosao := preload("res://scripts/explosao.gd")
 const Controles := preload("res://scripts/controles.gd")
+const Roteiro := preload("res://scripts/roteiro.gd")
 const PilotoAutomatico := preload("res://scripts/piloto_automatico.gd")
 
 enum Estado { TITULO, JOGANDO, PAUSADO, FIM }
 
-const LIMITE := Vector2(7.5, 3.8)
-const Z_NASCIMENTO := -140.0
-const Z_SUMIR := 14.0
-const VIDAS_INICIAIS := 3
-const VIDAS_MAXIMAS := 5
-const SEGUNDOS_POR_NIVEL := 20.0
-const MEIA_NAVE := Vector3(1.2, 0.3, 0.9) # metade da caixa de colisão da nave
-const ARQUIVO_RECORDE := "user://recorde.cfg"
+const ANGULO_INTERACAO := 0.42
 
 @onready var mundo: Node3D = $Mundo
-@onready var nave: Node3D = $Mundo/Nave
-@onready var asteroides: Node3D = $Mundo/Asteroides
-@onready var tiros: Node3D = $Mundo/Tiros
-@onready var cristais: Node3D = $Mundo/Cristais
-@onready var efeitos: Node3D = $Mundo/Efeitos
-@onready var camera: Camera3D = $Camera3D
+@onready var jogador: CharacterBody3D = $Jogador
+@onready var camera_titulo: Camera3D = $CameraTitulo
 @onready var hud: CanvasLayer = $Hud
 @onready var sons: Node = $Sons
+@onready var tela: ColorRect = $PosProcesso/Tela
 
 var estado := Estado.TITULO
-var pontos := 0
-var recorde := 0
-var vidas := VIDAS_INICIAIS
-var nivel := 1
-var tempo_jogo := 0.0
+var etapa := 0
+var em_cena := false
 var modo_demo := false
-
-var _tempo_no_estado := 0.0
-var _tempo_total := 0.0
-var _proximo_asteroide := 0.0
-var _proximo_cristal := 0.0
-var _proximo_enfeite := 0.0
-var _tremor := 0.0
-var _camera_posicao := Vector3(0.0, 2.0, 8.5)
-var _camera_mira := Vector3(0.0, -0.5, -25.0)
-var _registrar := false
-var _rng := RandomNumberGenerator.new()
+var registrar := false
+var _alvo: Dictionary = {}
+var _tempo := 0.0
+var _tempo_estado := 0.0
+var _estatica := 0.0
+var _estatica_base := 0.0
+var _vulto_trilha := false
+var _chegou_cabana := false
+var _avisou_limite := false
+var _falou := {}
+var _proxima_falha := 25.0
+var _fotos: Array = []
+var _pasta_fotos := ""
 
 
 func _ready() -> void:
-	# A cena principal nunca pausa (precisa ler a tecla de despausar); o Mundo pausa.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mundo.process_mode = Node.PROCESS_MODE_PAUSABLE
+	jogador.process_mode = Node.PROCESS_MODE_PAUSABLE
 	Controles.configurar()
-
-	var argumentos := OS.get_cmdline_user_args()
-	modo_demo = argumentos.has("--demo")
-	_registrar = argumentos.has("--log")
+	var args := OS.get_cmdline_user_args()
+	modo_demo = "--demo" in args
+	registrar = "--log" in args
+	for arg in args:
+		if arg.begins_with("--fotos="):
+			for parte in arg.trim_prefix("--fotos=").split(","):
+				_fotos.append(parte.to_float())
+		elif arg.begins_with("--pasta-fotos="):
+			_pasta_fotos = arg.trim_prefix("--pasta-fotos=")
+	mundo.construir()
+	mundo.definir_jogador(jogador)
+	sons.preparar()
+	sons.ligar_3d(mundo)
+	hud.sons = sons
+	hud.definir_demo(modo_demo)
+	jogador.passo.connect(_ao_dar_passo)
+	jogador.lanterna_alternada.connect(sons.clique)
+	jogador.position = mundo.pontos["inicio"]
+	jogador.bloqueado = true
+	camera_titulo.make_current()
+	hud.mostrar_titulo(true)
+	hud.mostrar_jogo(false)
+	sons.tocar_vento()
 	if modo_demo:
-		_rng.seed = 20261202
 		var piloto := PilotoAutomatico.new()
 		piloto.principal = self
-		piloto.registrar = _registrar
 		add_child(piloto)
-	else:
-		_rng.randomize()
-		recorde = _carregar_recorde()
-
-	nave.limite = LIMITE
-	nave.atirou.connect(_criar_tiro)
-	hud.definir_demo(modo_demo)
-	_ir_para_titulo()
+	registrar_evento("jogo iniciado" + (" (demonstração)" if modo_demo else ""))
 
 
 func nome_do_estado() -> String:
@@ -92,329 +88,335 @@ func nome_do_estado() -> String:
 	return "fim"
 
 
-# ---------------------------------------------------------------- laço do jogo
+func alvo_atual_id() -> String:
+	return _alvo.get("id", "")
+
+
+func _input(evento: InputEvent) -> void:
+	if estado != Estado.JOGANDO or modo_demo:
+		return
+	if evento is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if not em_cena and not hud.ocupado():
+			jogador.girar_com_mouse(evento.relative)
+	elif evento is InputEventMouseButton and evento.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
 
 func _process(delta: float) -> void:
-	_tempo_total += delta
-	_tempo_no_estado += delta
+	_tempo += delta
+	_tempo_estado += delta
 	if Input.is_action_just_pressed("tela_cheia"):
-		_alternar_tela_cheia()
-
+		var cheia := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if cheia else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	match estado:
 		Estado.TITULO:
-			if Input.is_action_just_pressed("comecar") or Input.is_action_just_pressed("atirar"):
-				_comecar_partida()
+			_mover_camera_titulo()
+			if Input.is_action_just_pressed("interagir") and _tempo_estado > 0.8:
+				_comecar()
 		Estado.JOGANDO:
-			if Input.is_action_just_pressed("pausar"):
+			if Input.is_action_just_pressed("pausar") and not em_cena and not hud.ocupado():
 				_pausar(true)
+			else:
+				_atualizar_jogo(delta)
 		Estado.PAUSADO:
-			if Input.is_action_just_pressed("pausar") or Input.is_action_just_pressed("comecar"):
+			if Input.is_action_just_pressed("pausar") or Input.is_action_just_pressed("interagir"):
 				_pausar(false)
 		Estado.FIM:
-			if _tempo_no_estado > 1.2 and Input.is_action_just_pressed("comecar"):
-				_comecar_partida()
-
-	_atualizar_camera(delta)
-
-
-func _physics_process(delta: float) -> void:
-	if get_tree().paused:
-		return
-	_mover_objetos(delta)
-	match estado:
-		Estado.JOGANDO:
-			tempo_jogo += delta
-			_atualizar_dificuldade()
-			_criar_objetos(delta)
-			_testar_colisoes(delta)
-		Estado.TITULO:
-			_criar_enfeites(delta)
+			if Input.is_action_just_pressed("interagir") and _tempo_estado > 2.0 and not modo_demo:
+				get_tree().reload_current_scene()
+	_estatica = move_toward(_estatica, _estatica_base, delta * 0.9)
+	tela.material.set_shader_parameter("estatica", _estatica)
+	if not _fotos.is_empty() and _tempo >= _fotos[0] and _pasta_fotos != "":
+		_tirar_foto(_fotos.pop_front())
 
 
-func _mover_objetos(delta: float) -> void:
-	for a in asteroides.get_children():
-		a.atualizar(delta)
-		if a.position.z > Z_SUMIR:
-			a.queue_free()
-	for t in tiros.get_children():
-		if not t.atualizar(delta):
-			t.queue_free()
-	for c in cristais.get_children():
-		c.atualizar(delta)
-		if c.position.z > Z_SUMIR:
-			c.queue_free()
-	for e in efeitos.get_children():
-		e.atualizar(delta)
+func _tirar_foto(segundo: float) -> void:
+	await RenderingServer.frame_post_draw
+	var imagem := get_viewport().get_texture().get_image()
+	var caminho := _pasta_fotos.path_join("foto_%04d.jpg" % int(segundo))
+	imagem.save_jpg(caminho, 0.9)
+	registrar_evento("foto salva: " + caminho)
 
 
-# ---------------------------------------------------------------- estados
+# ------------------------------------------------------------- estados
 
-func _ir_para_titulo() -> void:
-	estado = Estado.TITULO
-	_tempo_no_estado = 0.0
-	nave.reiniciar()
-	nave.controlavel = false
-	hud.mostrar_titulo()
-	hud.atualizar_placar(0, recorde, VIDAS_INICIAIS, 1)
-
-
-func _comecar_partida() -> void:
+func _comecar() -> void:
 	estado = Estado.JOGANDO
-	_tempo_no_estado = 0.0
-	pontos = 0
-	vidas = VIDAS_INICIAIS
-	nivel = 1
-	tempo_jogo = 0.0
-	_proximo_asteroide = 1.2
-	_proximo_cristal = _rng.randf_range(20.0, 26.0)
-	for grupo in [asteroides, tiros, cristais]:
-		for filho in grupo.get_children():
-			filho.queue_free()
-	nave.reiniciar()
-	nave.controlavel = true
-	hud.mostrar_jogo()
-	hud.atualizar_placar(pontos, recorde, vidas, nivel)
-	hud.avisar("VAI!", Color(0.45, 0.85, 1.0))
-	_registrar_evento("partida começou")
+	_tempo_estado = 0.0
+	em_cena = true
+	registrar_evento("começou")
+	hud.mostrar_titulo(false)
+	await hud.escurecer(1.0, 1.2)
+	for texto in Roteiro.PROLOGO:
+		await hud.cartela(texto, 5.0)
+	jogador.camera.make_current()
+	if not modo_demo:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	sons.comecar_ambiente()
+	sons.definir_tensao(0.0)
+	hud.mostrar_jogo(true)
+	await hud.escurecer(0.0, 2.0)
+	_mudar_etapa(1)
+	em_cena = false
 
 
-func _pausar(pausado: bool) -> void:
-	get_tree().paused = pausado
-	estado = Estado.PAUSADO if pausado else Estado.JOGANDO
-	_tempo_no_estado = 0.0
-	hud.mostrar_pausa(pausado)
-	_registrar_evento("pausado" if pausado else "voltou da pausa")
+func _pausar(sim: bool) -> void:
+	estado = Estado.PAUSADO if sim else Estado.JOGANDO
+	get_tree().paused = sim
+	hud.mostrar_pausa(sim)
+	if not modo_demo:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if sim else Input.MOUSE_MODE_CAPTURED
+	registrar_evento("pausado" if sim else "continuou")
 
 
-func _fim_de_jogo() -> void:
+func _mudar_etapa(n: int) -> void:
+	etapa = n
+	hud.objetivo(Roteiro.OBJETIVOS.get(n, ""))
+	sons.objetivo()
+	if Roteiro.CAPITULOS.has(n):
+		var cap: Array = Roteiro.CAPITULOS[n]
+		hud.capitulo(cap[0], cap[1])
+	mundo.ativar("fita", n == 3)
+	sons.definir_tensao([0.0, 0.0, 0.15, 0.35, 0.6, 0.85][clampi(n, 0, 5)])
+	registrar_evento("etapa %d: %s" % [n, Roteiro.OBJETIVOS.get(n, "")])
+
+
+func _atualizar_jogo(_delta: float) -> void:
+	var ocupado: bool = hud.ocupado()
+	jogador.bloqueado = em_cena or ocupado
+	if ocupado:
+		hud.dica("")
+		if Input.is_action_just_pressed("interagir"):
+			hud.avancar()
+		if hud.sintonia.visible:
+			var p: float = hud.sintonia.proximidade
+			sons.definir_sinal(1.0 - p * 0.7, p)
+		return
+	if em_cena:
+		hud.dica("")
+		return
+	_alvo = _procurar_interativo()
+	hud.dica("" if _alvo.is_empty() else "[E]  " + _alvo["texto"])
+	if Input.is_action_just_pressed("interagir") and not _alvo.is_empty():
+		_interagir(_alvo["id"])
+		return
+	_verificar_gatilhos()
+
+
+func _procurar_interativo() -> Dictionary:
+	var camera: Camera3D = jogador.camera
+	var origem := camera.global_position
+	var frente := -camera.global_transform.basis.z
+	var melhor := {}
+	var melhor_nota := -1.0
+	for item in mundo.interativos:
+		if not item["ativo"]:
+			continue
+		var para: Vector3 = item["pos"] - origem
+		var distancia := para.length()
+		if distancia > item["alcance"]:
+			continue
+		var angulo := frente.angle_to(para)
+		if angulo > ANGULO_INTERACAO:
+			continue
+		var nota: float = 1.0 - angulo / ANGULO_INTERACAO + 0.3 * (1.0 - distancia / item["alcance"])
+		if nota > melhor_nota:
+			melhor_nota = nota
+			melhor = item
+	return melhor
+
+
+# --------------------------------------------------------- interações
+
+func _falar(chave: String) -> void:
+	var falas: Array = Roteiro.FALAS.get(chave, [])
+	if falas.is_empty():
+		return
+	hud.dialogo(falas)
+	await hud.dialogo_terminou
+
+
+func _interagir(id: String) -> void:
+	registrar_evento("interagiu: " + id)
+	_falou[id] = _falou.get(id, 0) + 1
+	var vezes: int = _falou[id]
+	match id:
+		"cartaz":
+			hud.nota(Roteiro.CARTAZ_TITULO, Roteiro.CARTAZ_TEXTO)
+		"marta":
+			if etapa == 1:
+				await _falar("marta")
+				_mudar_etapa(2)
+			else:
+				_falar("marta_depois")
+		"delegado":
+			_falar("delegado" if vezes == 1 else "delegado_depois")
+		"joaquim":
+			_falar("joaquim" if vezes == 1 else "joaquim_depois")
+		"transmissor":
+			if etapa < 2:
+				_falar("transmissor_trancado")
+			elif etapa == 2:
+				_cena_transmissor()
+			else:
+				_falar("transmissor_depois")
+		"fita":
+			if etapa == 3:
+				_cena_fita()
+		"gravador":
+			if etapa >= 4:
+				_cena_final()
+			else:
+				_falar("gravador_vazio")
+		_:
+			_falar(id)
+
+
+func _verificar_gatilhos() -> void:
+	var p := jogador.global_position
+	if not _avisou_limite and p.z > 70.5:
+		_avisou_limite = true
+		_falar("limite")
+	if etapa == 4 and not _vulto_trilha and p.z < -84.0:
+		_cena_vulto_trilha()
+	if etapa == 4 and not _chegou_cabana and p.distance_to(mundo.pontos["cabana"]) < 8.0:
+		_chegou_cabana = true
+		_mudar_etapa(5)
+	# Na floresta, a lanterna falha de vez em quando.
+	if etapa >= 4 and _tempo > _proxima_falha:
+		_proxima_falha = _tempo + 18.0 + fmod(_tempo * 7.31, 14.0)
+		jogador.falhar_lanterna(1.2)
+		_pulso_estatica(0.2)
+
+
+func _ao_dar_passo() -> void:
+	sons.passo(mundo.dentro_de_construcao(jogador.global_position))
+
+
+# --------------------------------------------------------------- cenas
+
+func _cena_transmissor() -> void:
+	await _falar("transmissor_liga")
+	hud.sintonia.abrir()
+	sons.definir_sinal(1.0, 0.0)
+	registrar_evento("sintonia aberta")
+	await hud.sintonia.sintonizado
+	registrar_evento("sinal encontrado")
+	sons.definir_sinal(0.35, 1.0)
+	_pulso_estatica(0.35)
+	await get_tree().create_timer(1.5).timeout
+	hud.sintonia.fechar()
+	_estatica_base = 0.08
+	await _falar("mensagem_radio")
+	_estatica_base = 0.0
+	sons.definir_sinal(0.0, 0.0)
+	sons.silenciar_3d("som_radio")
+	_mudar_etapa(3)
+
+
+func _cena_fita() -> void:
+	em_cena = true
+	mundo.pegar_fita()
+	sons.clique()
+	hud.nota(Roteiro.NOTA_TITULO, Roteiro.NOTA_TEXTO)
+	await hud.nota_fechada
+	await get_tree().create_timer(0.6).timeout
+	mundo.vulto.aparecer(mundo.pontos["vulto_ponte"])
+	jogador.falhar_lanterna(2.5)
+	sons.susto()
+	_pulso_estatica(0.6)
+	registrar_evento("vulto apareceu do outro lado do rio")
+	await _virar_para(mundo.pontos["vulto_ponte"] + Vector3(0, 1.9, 0), 0.9)
+	await get_tree().create_timer(2.2).timeout
+	mundo.vulto.sumir()
+	_pulso_estatica(0.4)
+	await get_tree().create_timer(0.8).timeout
+	await _falar("depois_vulto_ponte")
+	_mudar_etapa(4)
+	em_cena = false
+
+
+func _cena_vulto_trilha() -> void:
+	_vulto_trilha = true
+	mundo.vulto.aparecer(mundo.pontos["vulto_trilha"])
+	jogador.falhar_lanterna(1.6)
+	sons.susto()
+	_pulso_estatica(0.5)
+	registrar_evento("vulto apareceu na trilha")
+	var t := 0.0
+	while t < 2.6 and jogador.global_position.distance_to(mundo.pontos["vulto_trilha"]) > 6.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	mundo.vulto.sumir()
+	_pulso_estatica(0.3)
+
+
+func _cena_final() -> void:
+	em_cena = true
+	etapa = 6
+	hud.objetivo("")
+	sons.clique()
+	sons.silenciar_3d("som_radio_cabana")
+	sons.definir_sinal(0.15, 0.0)
+	await _falar("fita_gravador")
+	registrar_evento("fita ouvida, cena final")
+	mundo.apagar_cabana()
+	jogador.forcar_lanterna_apagada(true)
+	sons.definir_tensao(1.0)
+	sons.definir_sinal(0.8, 0.5)
+	_estatica_base = 0.15
+	await get_tree().create_timer(1.6).timeout
+	mundo.vulto.aparecer(mundo.pontos["vulto_porta"])
+	await _virar_para(mundo.pontos["vulto_porta"] + Vector3(0, 2.0, 0), 1.6)
+	jogador.forcar_lanterna_apagada(false)
+	jogador.falhar_lanterna(1.5)
+	sons.susto()
+	_estatica_base = 0.0
+	_pulso_estatica(1.0)
+	await get_tree().create_timer(1.4).timeout
+	hud.preto_imediato(1.0)
+	hud.mostrar_jogo(false)
+	sons.silenciar_tudo()
+	sons.pancada()
+	mundo.vulto.sumir()
+	registrar_evento("tela preta")
+	await get_tree().create_timer(3.0).timeout
+	for texto in Roteiro.EPILOGO:
+		await hud.cartela(texto, 5.0)
+	_fim()
+
+
+func _fim() -> void:
 	estado = Estado.FIM
-	_tempo_no_estado = 0.0
-	nave.controlavel = false
-	nave.visible = false
-	_explodir(nave.position, 2.6, Color(0.45, 0.8, 1.0), 0.0)
-	sons.fim()
-	_tremor = 1.4
-	var novo_recorde := pontos > recorde
-	if novo_recorde:
-		recorde = pontos
-		if not modo_demo:
-			_salvar_recorde()
-	_registrar_evento("fim de jogo com %d pontos" % pontos)
-	await get_tree().create_timer(1.3).timeout
-	if estado == Estado.FIM:
-		hud.mostrar_fim(pontos, recorde, novo_recorde)
+	_tempo_estado = 0.0
+	hud.mostrar_fim(true)
+	if not modo_demo:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	registrar_evento("fim")
 
 
-# ---------------------------------------------------------------- criação de objetos
-
-func _atualizar_dificuldade() -> void:
-	var novo_nivel := 1 + int(tempo_jogo / SEGUNDOS_POR_NIVEL)
-	if novo_nivel != nivel:
-		nivel = novo_nivel
-		hud.avisar("NÍVEL %d" % nivel)
-		hud.atualizar_placar(pontos, recorde, vidas, nivel)
-		sons.nivel()
-		_registrar_evento("nível %d" % nivel)
-
-
-func _velocidade_asteroides() -> float:
-	return 28.0 + (nivel - 1) * 5.0
+## Gira o corpo (Y) e a cabeça (X) do jogador até olhar para um ponto.
+func _virar_para(ponto: Vector3, tempo: float) -> void:
+	var d: Vector3 = ponto - jogador.camera.global_position
+	var yaw := atan2(-d.x, -d.z)
+	var alvo_yaw := jogador.rotation.y + wrapf(yaw - jogador.rotation.y, -PI, PI)
+	var alvo_pitch := atan2(d.y, Vector2(d.x, d.z).length())
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(jogador, "rotation:y", alvo_yaw, tempo)
+	tw.tween_property(jogador.cabeca, "rotation:x", alvo_pitch, tempo)
+	await tw.finished
 
 
-func _intervalo_asteroides() -> float:
-	return maxf(0.22, 0.72 - (nivel - 1) * 0.08)
+func _pulso_estatica(valor: float) -> void:
+	_estatica = maxf(_estatica, valor)
 
 
-func _criar_objetos(delta: float) -> void:
-	_proximo_asteroide -= delta
-	if _proximo_asteroide <= 0.0:
-		_proximo_asteroide = _intervalo_asteroides() * _rng.randf_range(0.7, 1.3)
-		var posicao: Vector2
-		if _rng.randf() < 0.4:
-			# Parte dos asteroides vem na direção de onde a nave está.
-			posicao = Vector2(nave.position.x + _rng.randf_range(-1.0, 1.0), nave.position.y + _rng.randf_range(-0.6, 0.6))
-		else:
-			posicao = Vector2(_rng.randf_range(-LIMITE.x - 1.5, LIMITE.x + 1.5), _rng.randf_range(-LIMITE.y - 1.0, LIMITE.y + 1.0))
-		_criar_asteroide(posicao, _velocidade_asteroides())
-
-	_proximo_cristal -= delta
-	if _proximo_cristal <= 0.0:
-		_proximo_cristal = _rng.randf_range(24.0, 32.0)
-		var cristal := Cristal.new()
-		cristal.position = Vector3(_rng.randf_range(-LIMITE.x + 1.0, LIMITE.x - 1.0), _rng.randf_range(-LIMITE.y + 0.5, LIMITE.y - 0.5), Z_NASCIMENTO)
-		cristais.add_child(cristal)
-		_registrar_evento("cristal apareceu em (%.1f, %.1f)" % [cristal.position.x, cristal.position.y])
+func _mover_camera_titulo() -> void:
+	var t := minf(_tempo, 60.0)
+	camera_titulo.position = Vector3(3.0 + sin(_tempo * 0.1) * 0.6, 2.1, 68.0 - t * 0.35)
+	camera_titulo.look_at(Vector3(-7.0, 2.6, 18.0), Vector3.UP)
 
 
-func _criar_enfeites(delta: float) -> void:
-	# Na tela de título passam alguns asteroides pelos lados, longe da nave.
-	_proximo_enfeite -= delta
-	if _proximo_enfeite <= 0.0:
-		_proximo_enfeite = _rng.randf_range(0.5, 1.1)
-		var lado := -1.0 if _rng.randf() < 0.5 else 1.0
-		_criar_asteroide(Vector2(lado * _rng.randf_range(5.0, 14.0), _rng.randf_range(-6.0, 6.0)), 24.0)
-
-
-func _criar_asteroide(posicao: Vector2, velocidade_base: float) -> void:
-	var asteroide := Asteroide.new()
-	var raio := 0.6 + pow(_rng.randf(), 1.5) * 1.6
-	asteroide.configurar(raio, velocidade_base * _rng.randf_range(0.85, 1.15), _rng)
-	asteroide.position = Vector3(posicao.x, posicao.y, Z_NASCIMENTO)
-	asteroides.add_child(asteroide)
-
-
-func _criar_tiro(posicao: Vector3) -> void:
-	var tiro := Tiro.new()
-	tiro.position = posicao
-	tiros.add_child(tiro)
-	sons.tiro()
-
-
-func _explodir(posicao: Vector3, tamanho: float, cor: Color, velocidade: float, com_destrocos := true) -> void:
-	var explosao := Explosao.new()
-	explosao.position = posicao
-	efeitos.add_child(explosao)
-	explosao.configurar(tamanho, cor, velocidade, com_destrocos)
-
-
-# ---------------------------------------------------------------- colisões
-
-func _testar_colisoes(delta: float) -> void:
-	# 1) Tiros x asteroides. Os dois andam só no eixo Z, em sentidos opostos; o teste
-	#    olha o caminho percorrido no passo inteiro, então tiro rápido não "atravessa".
-	for t in tiros.get_children():
-		if t.is_queued_for_deletion():
-			continue
-		for a in asteroides.get_children():
-			if not a.ativo:
-				continue
-			var r: float = a.raio_colisao() + Tiro.RAIO
-			var dx: float = t.position.x - a.position.x
-			var dy: float = t.position.y - a.position.y
-			if dx * dx + dy * dy > r * r:
-				continue
-			var alcance: float = a.raio_colisao() + Tiro.MEIO_COMPRIMENTO
-			var depois: float = t.position.z - a.position.z
-			var antes: float = depois + (Tiro.VELOCIDADE + a.velocidade) * delta
-			if depois <= alcance and antes >= -alcance:
-				t.queue_free()
-				_acertar_asteroide(a, t.position)
-				break
-
-	# 2) Asteroides x nave: esfera contra a caixa da nave.
-	if not nave.esta_invulneravel():
-		for a in asteroides.get_children():
-			if not a.ativo:
-				continue
-			var r: float = a.raio_colisao()
-			var depois: float = a.position.z - nave.position.z
-			var antes: float = depois - a.velocidade * delta
-			if depois < -(r + MEIA_NAVE.z) or antes > r + MEIA_NAVE.z:
-				continue
-			var dx: float = a.position.x - nave.position.x
-			var dy: float = a.position.y - nave.position.y
-			var fora_x: float = dx - clampf(dx, -MEIA_NAVE.x, MEIA_NAVE.x)
-			var fora_y: float = dy - clampf(dy, -MEIA_NAVE.y, MEIA_NAVE.y)
-			if fora_x * fora_x + fora_y * fora_y < r * r:
-				_nave_atingida(a)
-				break
-
-	# 3) Cristais x nave.
-	for c in cristais.get_children():
-		if not c.ativo:
-			continue
-		var depois: float = c.position.z - nave.position.z
-		var antes: float = depois - c.velocidade * delta
-		if depois < -Cristal.RAIO_COLETA or antes > Cristal.RAIO_COLETA:
-			continue
-		var lateral := Vector2(c.position.x - nave.position.x, c.position.y - nave.position.y)
-		if lateral.length() < Cristal.RAIO_COLETA + 0.6:
-			c.ativo = false
-			c.queue_free()
-			vidas = mini(vidas + 1, VIDAS_MAXIMAS)
-			pontos += 50
-			sons.cristal()
-			hud.avisar("+1 VIDA", Color(0.4, 1.0, 0.55))
-			hud.atualizar_placar(pontos, recorde, vidas, nivel)
-			_registrar_evento("pegou cristal")
-
-
-func _acertar_asteroide(a: Node3D, ponto: Vector3) -> void:
-	if a.levar_dano():
-		a.ativo = false
-		pontos += a.pontos
-		_explodir(a.position, a.raio, Color(1.0, 0.55, 0.2), a.velocidade)
-		sons.explosao(a.raio > 1.6)
-		a.queue_free()
-		hud.atualizar_placar(pontos, recorde, vidas, nivel)
-	else:
-		_explodir(ponto, 0.35, Color(1.0, 0.7, 0.35), a.velocidade, false)
-		sons.impacto()
-
-
-func _nave_atingida(a: Node3D) -> void:
-	a.ativo = false
-	_explodir(a.position, a.raio, Color(1.0, 0.45, 0.2), a.velocidade)
-	a.queue_free()
-	vidas -= 1
-	_tremor = 1.0
-	hud.piscar_dano()
-	sons.dano()
-	hud.atualizar_placar(pontos, recorde, vidas, nivel)
-	_registrar_evento("nave atingida, vidas: %d" % vidas)
-	if vidas <= 0:
-		_fim_de_jogo()
-	else:
-		nave.ficar_invulneravel()
-
-
-# ---------------------------------------------------------------- câmera
-
-func _atualizar_camera(delta: float) -> void:
-	var alvo_posicao: Vector3
-	var alvo_mira: Vector3
-	if estado == Estado.TITULO:
-		# Na tela de título a câmera gira devagar em volta da nave para mostrar o modelo.
-		var angulo := 0.55 + sin(_tempo_total * 0.35) * 0.6
-		alvo_posicao = nave.position + Vector3(sin(angulo) * 5.5, 1.3, cos(angulo) * 5.5)
-		alvo_mira = nave.position + Vector3(0.0, 0.1, 0.0)
-	else:
-		# Jogando: atrás e acima da nave, acompanhando um pouco o movimento dela.
-		alvo_posicao = Vector3(nave.position.x * 0.6, 2.3 + nave.position.y * 0.75, 8.5)
-		alvo_mira = Vector3(nave.position.x * 0.45, nave.position.y * 0.55 - 0.6, -25.0)
-	var suavizar := 1.0 - exp(-3.5 * delta)
-	_camera_posicao = _camera_posicao.lerp(alvo_posicao, suavizar)
-	_camera_mira = _camera_mira.lerp(alvo_mira, suavizar)
-
-	# Tremor da câmera quando a nave é atingida.
-	_tremor = maxf(_tremor - delta * 1.8, 0.0)
-	var sacudida := Vector3(sin(_tempo_total * 71.0), sin(_tempo_total * 53.0 + 1.3), 0.0) * _tremor * _tremor * 0.35
-	camera.position = _camera_posicao + sacudida
-	camera.look_at(_camera_mira + sacudida * 0.5, Vector3.UP)
-
-
-# ---------------------------------------------------------------- utilidades
-
-func _alternar_tela_cheia() -> void:
-	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	else:
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
-
-
-func _carregar_recorde() -> int:
-	var arquivo := ConfigFile.new()
-	if arquivo.load(ARQUIVO_RECORDE) != OK:
-		return 0
-	return int(arquivo.get_value("jogo", "recorde", 0))
-
-
-func _salvar_recorde() -> void:
-	var arquivo := ConfigFile.new()
-	arquivo.set_value("jogo", "recorde", recorde)
-	arquivo.save(ARQUIVO_RECORDE)
-
-
-func _registrar_evento(texto: String) -> void:
-	if _registrar:
-		print("[%6.1f s | jogo %5.1f s | %4d pts] %s" % [_tempo_total, tempo_jogo, pontos, texto])
+func registrar_evento(texto: String) -> void:
+	if registrar:
+		print("[%6.1f s] %s" % [_tempo, texto])

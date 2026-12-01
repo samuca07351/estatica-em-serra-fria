@@ -1,208 +1,436 @@
 extends Node
-## Sons do jogo gerados por código (síntese simples), sem nenhum arquivo de áudio:
-## ondas quadrada, triangular e senoidal, ruído filtrado e envelopes que decaem.
-## A música é um laço de 8 segundos (4 compassos a 120 batidas por minuto).
+## Todos os sons do jogo são sintetizados aqui, sem arquivos de áudio:
+## vento, chiado de rádio, voz invertida, zumbido grave de tensão, o rio,
+## a música da jukebox, passos, letras do diálogo, sustos e a pancada final.
+## Cada som vira um AudioStreamWAV de 16 bits criado na memória.
 
-const TAXA := 22050
+const TAXA := 16000
+const TAXA_MUSICA := 11025
 
-var _tiro: AudioStreamPlayer
-var _impacto: AudioStreamPlayer
-var _explosao: AudioStreamPlayer
-var _explosao_grande: AudioStreamPlayer
-var _dano: AudioStreamPlayer
-var _cristal: AudioStreamPlayer
-var _nivel: AudioStreamPlayer
-var _fim: AudioStreamPlayer
-var _musica: AudioStreamPlayer
-
-
-func _ready() -> void:
-	_tiro = _tocador(_gerar_tiro(), -15.0, 6)
-	_impacto = _tocador(_gerar_explosao(0.18, 11), -12.0, 4)
-	_explosao = _tocador(_gerar_explosao(0.7, 3), -6.0, 6)
-	_explosao_grande = _tocador(_gerar_explosao(1.4, 5), -3.0, 3)
-	_dano = _tocador(_gerar_dano(), -4.0, 2)
-	_cristal = _tocador(_gerar_arpejo([1046.5, 1318.5, 1568.0, 2093.0], 0.07), -10.0, 2)
-	_nivel = _tocador(_gerar_arpejo([659.3, 987.8], 0.12), -10.0, 2)
-	_fim = _tocador(_gerar_arpejo([523.3, 392.0, 311.1, 261.6], 0.22), -6.0, 1)
-	_musica = _tocador(_gerar_musica(), -13.0, 1)
-	_musica.play()
+var _streams := {}
+var _vento: AudioStreamPlayer
+var _drone: AudioStreamPlayer
+var _estatica: AudioStreamPlayer
+var _voz: AudioStreamPlayer
+var _efeitos: Array = []
+var _proximo_efeito := 0
+var _tres_d := {}
+var _rng := RandomNumberGenerator.new()
+var _drone_alvo := -80.0
+var _estatica_alvo := -80.0
+var _voz_alvo := -80.0
 
 
-func tiro() -> void:
-	_tiro.play()
+func preparar() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_rng.seed = 1994
+	var inicio := Time.get_ticks_msec()
+	_streams["vento"] = _para_wav(_gerar_vento(), true)
+	_streams["drone"] = _para_wav(_gerar_drone(), true)
+	_streams["estatica"] = _para_wav(_gerar_estatica(3.0), true)
+	_streams["voz"] = _para_wav(_gerar_voz(), true, TAXA_MUSICA)
+	_streams["rio"] = _para_wav(_gerar_rio(), true)
+	_streams["musica"] = _para_wav(_gerar_musica(), true, TAXA_MUSICA)
+	_streams["passo_terra"] = _para_wav(_gerar_passo(false), false)
+	_streams["passo_madeira"] = _para_wav(_gerar_passo(true), false)
+	_streams["letra"] = _para_wav(_gerar_letra(), false)
+	_streams["clique"] = _para_wav(_gerar_clique(), false)
+	_streams["susto"] = _para_wav(_gerar_susto(), false)
+	_streams["pancada"] = _para_wav(_gerar_pancada(), false)
+	_streams["objetivo"] = _para_wav(_gerar_objetivo(), false)
+	_vento = _criar_2d("vento", -16.0)
+	_drone = _criar_2d("drone", -80.0)
+	_estatica = _criar_2d("estatica", -80.0)
+	_voz = _criar_2d("voz", -80.0)
+	for i in 8:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_efeitos.append(p)
+	print("Sons gerados em %d ms" % (Time.get_ticks_msec() - inicio))
 
 
-func impacto() -> void:
-	_impacto.play()
+func _criar_2d(nome: String, volume: float) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.stream = _streams[nome]
+	p.volume_db = volume
+	add_child(p)
+	return p
 
 
-func explosao(grande: bool) -> void:
-	if grande:
-		_explosao_grande.play()
-	else:
-		_explosao.play()
+## Cria os sons posicionados no espaço 3D (o volume cai com a distância).
+func ligar_3d(mundo: Node3D) -> void:
+	var lista := [
+		["som_jukebox", "musica", -4.0, 2.0, 16.0],
+		["som_rio", "rio", -2.0, 4.0, 30.0],
+		["som_radio", "estatica", -20.0, 1.5, 10.0],
+		["som_radio_cabana", "estatica", -14.0, 1.5, 14.0],
+	]
+	for item in lista:
+		var p := AudioStreamPlayer3D.new()
+		p.stream = _streams[item[1]]
+		p.volume_db = item[2]
+		p.unit_size = item[3]
+		p.max_distance = item[4]
+		p.position = mundo.pontos[item[0]]
+		mundo.add_child(p)
+		_tres_d[item[0]] = p
 
 
-func dano() -> void:
-	_dano.play()
-	_explosao_grande.play()
+func comecar_ambiente() -> void:
+	_vento.play()
+	_drone.play()
+	_estatica.play()
+	_voz.play()
+	for p in _tres_d.values():
+		p.play()
 
 
-func cristal() -> void:
-	_cristal.play()
+func tocar_vento() -> void:
+	if not _vento.playing:
+		_vento.play()
 
 
-func nivel() -> void:
-	_nivel.play()
+func definir_tensao(nivel: float) -> void:
+	_drone_alvo = lerpf(-40.0, -8.0, clampf(nivel, 0.0, 1.0)) if nivel > 0.0 else -80.0
 
 
-func fim() -> void:
-	_fim.play()
+func definir_sinal(estatica: float, voz: float) -> void:
+	_estatica_alvo = lerpf(-40.0, -10.0, estatica) if estatica > 0.0 else -80.0
+	_voz_alvo = lerpf(-40.0, -6.0, voz) if voz > 0.0 else -80.0
 
 
-func _tocador(som: AudioStreamWAV, volume_db: float, polifonia: int) -> AudioStreamPlayer:
-	var tocador := AudioStreamPlayer.new()
-	tocador.stream = som
-	tocador.volume_db = volume_db
-	tocador.max_polyphony = polifonia
-	add_child(tocador)
-	return tocador
+func silenciar_tudo() -> void:
+	for p in [_vento, _drone, _estatica, _voz]:
+		p.stop()
+	for p in _tres_d.values():
+		p.stop()
+	_drone_alvo = -80.0
+	_estatica_alvo = -80.0
+	_voz_alvo = -80.0
 
 
-## Converte amostras (-1 a 1) em um áudio WAV de 16 bits.
-func _para_wav(amostras: PackedFloat32Array, repetir := false) -> AudioStreamWAV:
-	var bytes := PackedByteArray()
-	bytes.resize(amostras.size() * 2)
+func silenciar_3d(nome: String) -> void:
+	if _tres_d.has(nome):
+		_tres_d[nome].stop()
+
+
+func _process(delta: float) -> void:
+	var k := minf(delta * 3.0, 1.0)
+	_drone.volume_db = lerpf(_drone.volume_db, _drone_alvo, k)
+	_estatica.volume_db = lerpf(_estatica.volume_db, _estatica_alvo, minf(delta * 8.0, 1.0))
+	_voz.volume_db = lerpf(_voz.volume_db, _voz_alvo, minf(delta * 8.0, 1.0))
+
+
+func _efeito(nome: String, volume := 0.0, tom := 1.0) -> void:
+	var p: AudioStreamPlayer = _efeitos[_proximo_efeito]
+	_proximo_efeito = (_proximo_efeito + 1) % _efeitos.size()
+	p.stream = _streams[nome]
+	p.volume_db = volume
+	p.pitch_scale = tom
+	p.play()
+
+
+func passo(madeira: bool) -> void:
+	_efeito("passo_madeira" if madeira else "passo_terra", -9.0, _rng.randf_range(0.88, 1.12))
+
+
+func letra(nome: String) -> void:
+	var tom := 1.0
+	if nome == "Dona Marta" or nome == "Lúcia (fita)":
+		tom = 1.25
+	elif nome == "Delegado Aurélio" or nome == "Seu Joaquim":
+		tom = 0.8
+	elif nome == "???":
+		tom = 0.6
+	_efeito("letra", -24.0, tom * _rng.randf_range(0.95, 1.05))
+
+
+func clique() -> void:
+	_efeito("clique", -8.0)
+
+
+func susto() -> void:
+	_efeito("susto", -1.0)
+
+
+func pancada() -> void:
+	_efeito("pancada", 0.0)
+
+
+func objetivo() -> void:
+	_efeito("objetivo", -12.0)
+
+
+# --------------------------------------------------------------- geradores
+
+func _para_wav(amostras: PackedFloat32Array, laco: bool, taxa := TAXA) -> AudioStreamWAV:
+	var dados := PackedByteArray()
+	dados.resize(amostras.size() * 2)
 	for i in amostras.size():
-		bytes.encode_s16(i * 2, int(clampf(amostras[i], -1.0, 1.0) * 32767.0))
-	var som := AudioStreamWAV.new()
-	som.format = AudioStreamWAV.FORMAT_16_BITS
-	som.mix_rate = TAXA
-	som.stereo = false
-	som.data = bytes
-	if repetir:
-		som.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		som.loop_begin = 0
-		som.loop_end = amostras.size()
-	return som
+		dados.encode_s16(i * 2, int(clampf(amostras[i], -1.0, 1.0) * 32000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = taxa
+	wav.stereo = false
+	wav.data = dados
+	if laco:
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		wav.loop_end = amostras.size()
+	return wav
 
 
-func _gerar_tiro() -> AudioStreamWAV:
-	# Onda quadrada com a frequência caindo rápido: o "piu" do laser.
-	var n := int(TAXA * 0.16)
+## Junta o fim com o começo (cruzamento) para o laço não dar estalo.
+func _fechar_laco(a: PackedFloat32Array, cruzar: int) -> PackedFloat32Array:
+	var n := a.size() - cruzar
+	var saida := PackedFloat32Array()
+	saida.resize(n)
+	for i in n:
+		saida[i] = a[i]
+	for i in cruzar:
+		var t := float(i) / cruzar
+		saida[i] = a[n + i] * (1.0 - t) + a[i] * t
+	return saida
+
+
+func _normalizar(a: PackedFloat32Array, pico: float) -> PackedFloat32Array:
+	var maior := 0.0001
+	for v in a:
+		maior = maxf(maior, absf(v))
+	for i in a.size():
+		a[i] = a[i] / maior * pico
+	return a
+
+
+func _gerar_vento() -> PackedFloat32Array:
+	var n := int(TAXA * 7.0)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var filtro := 0.0
+	var filtro2 := 0.0
+	for i in n:
+		var t := float(i) / TAXA
+		var corte := 0.015 + 0.03 * (0.5 + 0.5 * sin(t * 0.9) * sin(t * 0.37 + 1.0))
+		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * corte
+		filtro2 += (filtro - filtro2) * corte
+		a[i] = filtro2 * (0.6 + 0.4 * sin(t * 0.55))
+	return _normalizar(_fechar_laco(a, TAXA / 2), 0.7)
+
+
+func _gerar_drone() -> PackedFloat32Array:
+	var n := int(TAXA * 8.0)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var filtro := 0.0
+	for i in n:
+		var t := float(i) / TAXA
+		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * 0.01
+		var tom := sin(TAU * 55.0 * t) + 0.7 * sin(TAU * 55.5 * t) + 0.4 * sin(TAU * 82.4 * t + sin(t * 0.5))
+		a[i] = tom * 0.3 * (0.7 + 0.3 * sin(TAU * t / 8.0)) + filtro * 1.5
+	return _normalizar(_fechar_laco(a, TAXA / 2), 0.7)
+
+
+func _gerar_estatica(segundos: float) -> PackedFloat32Array:
+	var n := int(TAXA * segundos)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var anterior := 0.0
+	for i in n:
+		var r := _rng.randf_range(-1.0, 1.0)
+		var agudo := r - anterior * 0.6
+		anterior = r
+		if _rng.randf() < 0.0008:
+			agudo *= 4.0
+		a[i] = agudo
+	return _normalizar(_fechar_laco(a, 2000), 0.5)
+
+
+## Voz de rádio: harmônicos de uma frequência que oscila, filtrados por duas
+## "formantes" que mudam a cada sílaba; no fim o som é tocado de trás para frente.
+func _gerar_voz() -> PackedFloat32Array:
+	var taxa := TAXA_MUSICA
+	var n := int(taxa * 4.0)
 	var a := PackedFloat32Array()
 	a.resize(n)
 	var fase := 0.0
+	var silabas := []
+	for s in 30:
+		silabas.append([_rng.randf_range(450, 850), _rng.randf_range(1000, 2200), _rng.randf_range(0.3, 1.0)])
+	var ganhos := PackedFloat32Array()
+	ganhos.resize(11)
 	for i in n:
-		var t := float(i) / TAXA
-		var frequencia := 1500.0 * exp(-t * 14.0) + 260.0
-		fase = fmod(fase + frequencia / TAXA, 1.0)
-		var onda := 1.0 if fase < 0.5 else -1.0
-		a[i] = onda * exp(-t * 20.0) * 0.4
-	return _para_wav(a)
+		var t := float(i) / taxa
+		var f0 := 170.0 + 25.0 * sin(t * 2.1) + 10.0 * sin(t * 7.3)
+		fase += f0 / taxa
+		var silaba: Array = silabas[int(t * 5.5) % silabas.size()]
+		if i % 64 == 0:
+			# As formantes mudam devagar: recalcula os ganhos a cada 64 amostras.
+			for h in range(1, 11):
+				var fh := f0 * h
+				ganhos[h] = exp(-pow((fh - silaba[0]) / 220.0, 2.0)) + 0.6 * exp(-pow((fh - silaba[1]) / 320.0, 2.0)) + 0.05
+		var envelope: float = pow(absf(sin(PI * t * 5.5)), 0.6) * silaba[2]
+		var soma := 0.0
+		for h in range(1, 11):
+			soma += sin(TAU * fase * h) * ganhos[h]
+		a[i] = soma * envelope
+	a.reverse()
+	return _normalizar(_fechar_laco(a, 1000), 0.6)
 
 
-func _gerar_explosao(duracao: float, semente: int) -> AudioStreamWAV:
-	# Ruído branco passando por um filtro passa-baixa que vai fechando, mais um "tum" grave.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = semente
-	var n := int(TAXA * duracao)
+func _gerar_rio() -> PackedFloat32Array:
+	var n := int(TAXA * 5.0)
 	var a := PackedFloat32Array()
 	a.resize(n)
-	var filtrado := 0.0
-	var fase := 0.0
+	var f1 := 0.0
+	var f2 := 0.0
 	for i in n:
 		var t := float(i) / TAXA
-		var corte := 0.35 * exp(-t * 3.0 / duracao) + 0.03
-		filtrado += (rng.randf_range(-1.0, 1.0) - filtrado) * corte
-		fase += (55.0 + 70.0 * exp(-t * 9.0)) / TAXA
-		var grave := sin(TAU * fase) * exp(-t * 7.0)
-		var envelope := exp(-t * 4.5 / duracao)
-		a[i] = (filtrado * 1.6 + grave * 0.6) * envelope
-	return _para_wav(a)
+		f1 += (_rng.randf_range(-1.0, 1.0) - f1) * 0.12
+		f2 += (f1 - f2) * 0.2
+		a[i] = (f1 - f2 * 0.5) * (0.7 + 0.3 * sin(t * 3.1) * sin(t * 1.3))
+	return _normalizar(_fechar_laco(a, 2000), 0.6)
 
 
-func _gerar_dano() -> AudioStreamWAV:
-	# Tom descendente "quebrado" (quadrada) para quando a nave é atingida.
-	var n := int(TAXA * 0.5)
-	var a := PackedFloat32Array()
-	a.resize(n)
-	var fase := 0.0
-	for i in n:
-		var t := float(i) / TAXA
-		fase = fmod(fase + (420.0 * exp(-t * 3.0) + 80.0) / TAXA, 1.0)
-		var onda := 1.0 if fase < 0.35 else -1.0
-		a[i] = onda * exp(-t * 5.0) * 0.35
-	return _para_wav(a)
-
-
-func _gerar_arpejo(notas: Array, duracao_nota: float) -> AudioStreamWAV:
-	# Notas em sequência com onda triangular (som de "pegou um item").
-	var por_nota := int(TAXA * duracao_nota)
-	var cauda := int(TAXA * 0.25)
-	var n := por_nota * notas.size() + cauda
-	var a := PackedFloat32Array()
-	a.resize(n)
-	for k in notas.size():
-		var frequencia: float = notas[k]
-		var inicio := k * por_nota
-		for i in range(inicio, n):
-			var t := float(i - inicio) / TAXA
-			var fase := fmod(t * frequencia, 1.0)
-			var triangular := 4.0 * absf(fase - 0.5) - 1.0
-			a[i] += triangular * exp(-t * 9.0) * 0.3
-	return _para_wav(a)
-
-
-func _gerar_musica() -> AudioStreamWAV:
-	# 4 compassos (Lá menor, Fá, Dó, Sol) a 120 BPM: baixo, arpejo, bumbo e chimbal.
-	var batida := 0.5
-	var compasso := batida * 4.0
-	var n := int(TAXA * compasso * 4.0)
+## Música original da jukebox: acordes lentos de piano elétrico (Rém9, Sib7M,
+## Solm9 e Lá7), baixo e vassourinha, num laço de 16 segundos.
+func _gerar_musica() -> PackedFloat32Array:
+	var taxa := TAXA_MUSICA
+	var n := int(taxa * 16.0)
 	var a := PackedFloat32Array()
 	a.resize(n)
 	var acordes := [
-		[110.0, 130.81, 164.81],
-		[87.31, 110.0, 130.81],
-		[130.81, 164.81, 196.0],
-		[98.0, 123.47, 146.83],
+		[146.83, 174.61, 220.0, 261.63, 329.63],
+		[116.54, 146.83, 174.61, 220.0, 293.66],
+		[98.0, 116.54, 146.83, 174.61, 220.0],
+		[110.0, 138.59, 164.81, 196.0, 277.18],
 	]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-	var ruido_anterior := 0.0
+	var baixos := [73.42, 58.27, 49.0, 55.0]
+	var melodia := [[0.5, 587.33], [1.5, 523.25], [2.5, 440.0], [5.0, 587.33], [6.0, 698.46], [9.0, 466.16], [10.5, 440.0], [13.0, 554.37], [14.0, 659.25]]
+	for c in 4:
+		var t0 := c * 4.0
+		for repique in [0.0, 2.0]:
+			var forca := 1.0 if repique == 0.0 else 0.55
+			for f in acordes[c]:
+				_nota(a, taxa, t0 + repique, 2.0, f, 0.09 * forca, 0.9)
+		_nota(a, taxa, t0, 1.9, baixos[c], 0.35, 1.6)
+		_nota(a, taxa, t0 + 2.0, 1.9, baixos[c] * 1.5, 0.25, 1.6)
+	for m in melodia:
+		_nota(a, taxa, m[0], 1.5, m[1], 0.08, 1.4)
+	var filtro := 0.0
+	for batida in 16:
+		if batida % 2 == 1:
+			var inicio := int(batida * taxa)
+			for i in int(taxa * 0.3):
+				var t := float(i) / taxa
+				filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * 0.5
+				a[(inicio + i) % n] += filtro * 0.05 * exp(-t * 12.0) * minf(t * 60.0, 1.0)
+	return _normalizar(a, 0.75)
+
+
+## Soma uma nota no buffer em laço. Os senos saem de uma recorrência
+## (y[n] = 2cos(w) y[n-1] - y[n-2]) e o decaimento é uma multiplicação por
+## amostra, o que é bem mais rápido do que chamar sin() e exp() toda vez.
+func _nota(a: PackedFloat32Array, taxa: int, inicio: float, duracao: float, freq: float, volume: float, decaimento: float) -> void:
+	var n := a.size()
+	var i0 := int(inicio * taxa)
+	var total := int(duracao * taxa)
+	var w := TAU * freq / taxa
+	var c1 := 2.0 * cos(w)
+	var y := 0.0
+	var y_ant := -sin(w)
+	var c2 := 2.0 * cos(2.0 * w)
+	var h := 0.0
+	var h_ant := -sin(2.0 * w)
+	var env := 1.0
+	var k := exp(-decaimento / taxa)
+	var env_h := 0.25
+	var k_h := exp(-(decaimento + 6.0) / taxa)
+	var ataque := 200.0 / taxa
+	var soltura := 8.0 / taxa
+	for i in total:
+		var forma := minf(i * ataque, 1.0) * minf((total - i) * soltura, 1.0)
+		a[(i0 + i) % n] += (y * env + h * env_h) * forma * volume
+		var proximo := c1 * y - y_ant
+		y_ant = y
+		y = proximo
+		var proximo_h := c2 * h - h_ant
+		h_ant = h
+		h = proximo_h
+		env *= k
+		env_h *= k_h
+
+
+func _gerar_passo(madeira: bool) -> PackedFloat32Array:
+	var n := int(TAXA * 0.16)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var filtro := 0.0
 	for i in n:
 		var t := float(i) / TAXA
-		var acorde: Array = acordes[int(t / compasso) % 4]
-		var raiz: float = acorde[0]
+		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * (0.35 if madeira else 0.12)
+		var corpo := sin(TAU * (130.0 if madeira else 70.0) * t) * exp(-t * 40.0) * (0.9 if madeira else 0.4)
+		a[i] = (filtro * 1.2 + corpo) * exp(-t * (30.0 if madeira else 22.0))
+	return _normalizar(a, 0.8)
 
-		# Baixo: colcheias, alternando a fundamental e a oitava, onda quadrada suave.
-		var colcheia := int(t / (batida * 0.5))
-		var t_colcheia := fmod(t, batida * 0.5)
-		var f_baixo := raiz * (2.0 if colcheia % 4 == 2 else 1.0)
-		var baixo := (1.0 if fmod(t * f_baixo, 1.0) < 0.5 else -1.0) * exp(-t_colcheia * 5.0) * 0.11
 
-		# Arpejo: semicolcheias percorrendo as notas do acorde duas oitavas acima.
-		var semicolcheia := int(t / (batida * 0.25))
-		var t_semi := fmod(t, batida * 0.25)
-		var f_arpejo: float = acorde[semicolcheia % 3] * 4.0
-		var fase := fmod(t * f_arpejo, 1.0)
-		var arpejo := (4.0 * absf(fase - 0.5) - 1.0) * exp(-t_semi * 14.0) * 0.07
+func _gerar_letra() -> PackedFloat32Array:
+	var n := int(TAXA * 0.035)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	for i in n:
+		var t := float(i) / TAXA
+		a[i] = (1.0 if fmod(t * 520.0, 1.0) < 0.5 else -1.0) * exp(-t * 90.0)
+	return _normalizar(a, 0.6)
 
-		# Bumbo nos tempos 1 e 3: seno com a frequência caindo.
-		var t_batida := fmod(t, batida)
-		var tempo_do_compasso := int(t / batida) % 4
-		var bumbo := 0.0
-		if tempo_do_compasso == 0 or tempo_do_compasso == 2:
-			bumbo = sin(TAU * (50.0 * t_batida + 9.0 * (1.0 - exp(-t_batida * 30.0)))) * exp(-t_batida * 9.0) * 0.32
 
-		# Chimbal no contratempo: ruído com passa-alta, bem curto.
-		var ruido := rng.randf_range(-1.0, 1.0)
-		var agudo := ruido - ruido_anterior
-		ruido_anterior = ruido
-		var chimbal := 0.0
-		if t_batida > batida * 0.5:
-			chimbal = agudo * exp(-(t_batida - batida * 0.5) * 45.0) * 0.05
+func _gerar_clique() -> PackedFloat32Array:
+	var n := int(TAXA * 0.04)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	for i in n:
+		var t := float(i) / TAXA
+		a[i] = _rng.randf_range(-1.0, 1.0) * exp(-t * 160.0) + sin(TAU * 1800.0 * t) * exp(-t * 120.0) * 0.5
+	return _normalizar(a, 0.7)
 
-		a[i] = baixo + arpejo + bumbo + chimbal
-	return _para_wav(a, true)
+
+## Susto: acorde grave e dissonante, chiado forte e um guincho agudo subindo.
+func _gerar_susto() -> PackedFloat32Array:
+	var n := int(TAXA * 3.0)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var filtro := 0.0
+	for i in n:
+		var t := float(i) / TAXA
+		var env := minf(t * 40.0, 1.0) * exp(-t * 1.3)
+		var grave := 0.0
+		for f in [55.0, 58.27, 61.74, 82.41]:
+			grave += (fmod(t * f, 1.0) * 2.0 - 1.0) * 0.25
+		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * 0.6
+		var guincho := sin(TAU * (1600.0 * t + 300.0 * t * t)) * 0.3 * exp(-t * 2.0)
+		a[i] = (grave * 0.8 + filtro * 0.6 * exp(-t * 3.0) + guincho) * env
+	return _normalizar(a, 0.95)
+
+
+func _gerar_pancada() -> PackedFloat32Array:
+	var n := int(TAXA * 2.5)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var fase := 0.0
+	var filtro := 0.0
+	for i in n:
+		var t := float(i) / TAXA
+		fase += lerpf(90.0, 28.0, minf(t / 0.8, 1.0)) / TAXA
+		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * 0.05
+		a[i] = (sin(TAU * fase) + filtro * 0.8) * exp(-t * 1.6) * minf(t * 300.0, 1.0)
+	return _normalizar(a, 0.95)
+
+
+func _gerar_objetivo() -> PackedFloat32Array:
+	var n := int(TAXA * 1.2)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	for i in n:
+		var t := float(i) / TAXA
+		var f := 392.0 if t < 0.25 else 587.33
+		a[i] = sin(TAU * f * t) * exp(-fmod(t, 0.25 if t < 0.25 else 10.0) * 3.0) * 0.6
+	return _normalizar(a, 0.6)
