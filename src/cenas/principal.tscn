@@ -1,0 +1,50 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/principal.gd" id="1_principal"]
+[ext_resource type="PackedScene" path="res://cenas/nave.tscn" id="2_nave"]
+[ext_resource type="Script" path="res://scripts/estrelas.gd" id="3_estrelas"]
+[ext_resource type="Script" path="res://scripts/ambiente.gd" id="4_ambiente"]
+[ext_resource type="Script" path="res://scripts/hud.gd" id="5_hud"]
+[ext_resource type="Script" path="res://scripts/sons.gd" id="6_sons"]
+
+[node name="Principal" type="Node3D"]
+script = ExtResource("1_principal")
+
+[node name="Ambiente" type="WorldEnvironment" parent="."]
+script = ExtResource("4_ambiente")
+
+[node name="Sol" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-38, -35, 0)
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 1.6
+
+[node name="LuzDeRecorte" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(20, 150, 0)
+light_color = Color(0.45, 0.6, 1, 1)
+light_energy = 0.7
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 2, 8.5)
+fov = 70.0
+far = 400.0
+
+[node name="Mundo" type="Node3D" parent="."]
+
+[node name="Estrelas" type="MultiMeshInstance3D" parent="Mundo"]
+script = ExtResource("3_estrelas")
+
+[node name="Nave" parent="Mundo" instance=ExtResource("2_nave")]
+
+[node name="Asteroides" type="Node3D" parent="Mundo"]
+
+[node name="Tiros" type="Node3D" parent="Mundo"]
+
+[node name="Cristais" type="Node3D" parent="Mundo"]
+
+[node name="Efeitos" type="Node3D" parent="Mundo"]
+
+[node name="Hud" type="CanvasLayer" parent="."]
+script = ExtResource("5_hud")
+
+[node name="Sons" type="Node" parent="."]
+script = ExtResource("6_sons")

@@ -1,0 +1,3 @@
+# Texto com fim de linha LF (padrão do Godot); vídeo como binário.
+* text=auto eol=lf
+*.mp4 binary

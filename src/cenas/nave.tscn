@@ -1,0 +1,150 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/nave.gd" id="1_nave"]
+
+[sub_resource type="StandardMaterial3D" id="Casco"]
+albedo_color = Color(0.86, 0.88, 0.93, 1)
+metallic = 0.55
+roughness = 0.32
+
+[sub_resource type="StandardMaterial3D" id="Detalhe"]
+albedo_color = Color(0.95, 0.38, 0.1, 1)
+metallic = 0.25
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Escuro"]
+albedo_color = Color(0.13, 0.14, 0.18, 1)
+metallic = 0.75
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Vidro"]
+albedo_color = Color(0.08, 0.35, 0.65, 1)
+metallic = 0.9
+roughness = 0.08
+emission_enabled = true
+emission = Color(0.15, 0.55, 1, 1)
+emission_energy_multiplier = 0.5
+
+[sub_resource type="StandardMaterial3D" id="Bocal"]
+shading_mode = 0
+albedo_color = Color(0.55, 0.9, 1, 1)
+
+[sub_resource type="CapsuleMesh" id="MalhaFuselagem"]
+material = SubResource("Casco")
+radius = 0.34
+height = 2.7
+
+[sub_resource type="SphereMesh" id="MalhaCabine"]
+material = SubResource("Vidro")
+radius = 0.26
+height = 0.52
+
+[sub_resource type="PrismMesh" id="MalhaAsa"]
+material = SubResource("Casco")
+size = Vector3(3.1, 1.8, 0.08)
+
+[sub_resource type="BoxMesh" id="MalhaFaixa"]
+material = SubResource("Detalhe")
+size = Vector3(0.55, 0.03, 0.14)
+
+[sub_resource type="BoxMesh" id="MalhaPontaAsa"]
+material = SubResource("Detalhe")
+size = Vector3(0.1, 0.16, 0.6)
+
+[sub_resource type="BoxMesh" id="MalhaAleta"]
+material = SubResource("Detalhe")
+size = Vector3(0.05, 0.42, 0.5)
+
+[sub_resource type="CylinderMesh" id="MalhaMotor"]
+material = SubResource("Escuro")
+top_radius = 0.17
+bottom_radius = 0.21
+height = 0.75
+
+[sub_resource type="CylinderMesh" id="MalhaBocal"]
+material = SubResource("Bocal")
+top_radius = 0.15
+bottom_radius = 0.15
+height = 0.04
+
+[sub_resource type="CylinderMesh" id="MalhaCanhao"]
+material = SubResource("Escuro")
+top_radius = 0.045
+bottom_radius = 0.06
+height = 0.7
+
+[node name="Nave" type="Node3D"]
+script = ExtResource("1_nave")
+
+[node name="Modelo" type="Node3D" parent="."]
+
+[node name="Fuselagem" type="MeshInstance3D" parent="Modelo"]
+rotation_degrees = Vector3(90, 0, 0)
+scale = Vector3(1, 1, 0.72)
+mesh = SubResource("MalhaFuselagem")
+
+[node name="Cabine" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0, 0.2, -0.45)
+scale = Vector3(0.85, 0.75, 1.9)
+mesh = SubResource("MalhaCabine")
+
+[node name="Asa" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0, -0.04, 0.3)
+rotation_degrees = Vector3(-90, 0, 0)
+mesh = SubResource("MalhaAsa")
+
+[node name="FaixaEsquerda" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(-0.85, 0.015, 0.85)
+mesh = SubResource("MalhaFaixa")
+
+[node name="FaixaDireita" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0.85, 0.015, 0.85)
+mesh = SubResource("MalhaFaixa")
+
+[node name="PontaEsquerda" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(-1.48, -0.04, 1)
+mesh = SubResource("MalhaPontaAsa")
+
+[node name="PontaDireita" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(1.48, -0.04, 1)
+mesh = SubResource("MalhaPontaAsa")
+
+[node name="AletaEsquerda" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(-0.28, 0.27, 0.98)
+rotation_degrees = Vector3(0, 0, 18)
+mesh = SubResource("MalhaAleta")
+
+[node name="AletaDireita" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0.28, 0.27, 0.98)
+rotation_degrees = Vector3(0, 0, -18)
+mesh = SubResource("MalhaAleta")
+
+[node name="MotorEsquerdo" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(-0.42, -0.06, 1.1)
+rotation_degrees = Vector3(90, 0, 0)
+mesh = SubResource("MalhaMotor")
+
+[node name="MotorDireito" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0.42, -0.06, 1.1)
+rotation_degrees = Vector3(90, 0, 0)
+mesh = SubResource("MalhaMotor")
+
+[node name="BocalEsquerdo" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(-0.42, -0.06, 1.49)
+rotation_degrees = Vector3(90, 0, 0)
+mesh = SubResource("MalhaBocal")
+
+[node name="BocalDireito" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0.42, -0.06, 1.49)
+rotation_degrees = Vector3(90, 0, 0)
+mesh = SubResource("MalhaBocal")
+
+[node name="CanhaoEsquerdo" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(-0.36, -0.1, -0.55)
+rotation_degrees = Vector3(90, 0, 0)
+mesh = SubResource("MalhaCanhao")
+
+[node name="CanhaoDireito" type="MeshInstance3D" parent="Modelo"]
+position = Vector3(0.36, -0.1, -0.55)
+rotation_degrees = Vector3(90, 0, 0)
+mesh = SubResource("MalhaCanhao")
