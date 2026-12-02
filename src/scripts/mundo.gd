@@ -6,8 +6,16 @@ extends Node3D
 
 const Personagem := preload("res://scripts/personagem.gd")
 const Vulto := preload("res://scripts/vulto.gd")
+const Elias := preload("res://scripts/elias.gd")
 const SHADER_AGUA := preload("res://shaders/agua.gdshader")
 const SHADER_CEU := preload("res://shaders/ceu_noturno.gdshader")
+const SHADER_CORTINA := preload("res://shaders/cortina.gdshader")
+const SHADER_PISO := preload("res://shaders/piso_zigue.gdshader")
+
+## Centro da mesa do quarto das cortinas (o "lado de dentro" da cabana).
+## Ele fica longe da cidade, fora dos limites do mapa: o jogador só chega lá
+## pela porta da cabana.
+const MESA_QUARTO := Vector3(100, 0, -114.5)
 
 ## Caminho da trilha, da ponte até a porta da cabana (x, z).
 const TRILHA := [
@@ -22,6 +30,7 @@ var interativos: Array = []
 var pontos := {}
 var personagens := {}
 var vulto: Node3D
+var elias: Node3D
 var ambiente: Environment
 var lua: DirectionalLight3D
 
@@ -31,7 +40,9 @@ var _rng := RandomNumberGenerator.new()
 var _tempo := 0.0
 var _piscantes: Array = []
 var _antena: Array = []
-var _luzes_cabana: Array = []
+var _luzes_quarto: Array = []
+var _m_cupula: StandardMaterial3D
+var _no_revolver: Node3D
 var _no_fita: Node3D
 
 
@@ -52,6 +63,7 @@ func construir() -> void:
 	_criar_ponte_e_rio()
 	_criar_trilha()
 	_criar_cabana_e_lago()
+	_criar_quarto()
 	_criar_arvores()
 	vulto = Vulto.new()
 	vulto.name = "Vulto"
@@ -59,17 +71,17 @@ func construir() -> void:
 	pontos["inicio"] = Vector3(-0.8, 0, 61)
 	pontos["vulto_ponte"] = Vector3(5.0, 0, -62.0)
 	pontos["vulto_trilha"] = Vector3(-13.0, 0, -94.5)
-	pontos["vulto_porta"] = Vector3(-18.3, 0, -120)
 	pontos["cabana"] = Vector3(-22.5, 0, -120)
+	pontos["porta_cabana"] = Vector3(-17.4, 0, -120)
 	pontos["som_jukebox"] = Vector3(-19.3, 1.2, 19.4)
 	pontos["som_rio"] = Vector3(0, 0.4, -50)
 	pontos["som_radio"] = Vector3(30.2, 1.2, -15)
-	pontos["som_radio_cabana"] = Vector3(-24.2, 1.0, -122.0)
 
 
 func definir_jogador(no: Node3D) -> void:
 	jogador = no
 	vulto.alvo = no
+	elias.alvo = no
 	for p in personagens.values():
 		p.alvo_olhar = no
 
@@ -93,13 +105,48 @@ func pegar_fita() -> void:
 	ativar("fita", false)
 
 
-func apagar_cabana() -> void:
-	for luz in _luzes_cabana:
-		luz.visible = false
+## Ao passar pela porta da cabana: some a lua e o céu, e a neblina e a luz
+## ambiente ficam vermelhas.
+func entrar_quarto() -> void:
+	lua.visible = false
+	ambiente.background_mode = Environment.BG_COLOR
+	ambiente.background_color = Color.BLACK
+	ambiente.ambient_light_color = Color(0.4, 0.09, 0.08)
+	ambiente.ambient_light_energy = 0.35
+	ambiente.fog_light_color = Color(0.06, 0.0, 0.005)
+	ambiente.fog_density = 0.03
+	ambiente.volumetric_fog_albedo = Color(0.9, 0.5, 0.45)
+	ambiente.volumetric_fog_density = 0.03
+	ambiente.adjustment_saturation = 1.0
+
+
+func apagar_quarto(apagado: bool) -> void:
+	for luz in _luzes_quarto:
+		luz.visible = not apagado
+	_m_cupula.emission_energy_multiplier = 0.03 if apagado else 1.3
+
+
+## Na luta, as lâmpadas do quarto piscam sem parar.
+func estrobo(ligado: bool) -> void:
+	for item in _piscantes:
+		if item["luz"] in _luzes_quarto:
+			item["chance"] = 0.3 if ligado else 0.0
+
+
+func mostrar_revolver() -> void:
+	_no_revolver.visible = true
+	ativar("revolver", true)
+
+
+func pegar_revolver() -> void:
+	_no_revolver.visible = false
+	ativar("revolver", false)
 
 
 func dentro_de_construcao(p: Vector3) -> bool:
 	var q := Vector2(p.x, p.z)
+	if q.x > 90.0 and q.y < -98.0:
+		return true
 	if q.x > -20 and q.x < -6 and q.y > 13.5 and q.y < 22.5:
 		return true
 	if q.x > 25 and q.x < 31 and q.y > -17.5 and q.y < -12.5:
@@ -438,16 +485,50 @@ func _criar_limites() -> void:
 
 
 func _criar_carro_e_placa() -> void:
+	# Sedã dos anos 80: carroceria, cabine com para-brisa e vidro traseiro
+	# inclinados, colunas, para-choques cromados, grade, rodas com calota,
+	# frisos, maçanetas, retrovisores, antena e placas. A frente é o -Z.
 	var cx := 1.6
 	var cz := 62.0
-	_caixa(Vector3(cx, 0.55, cz), Vector3(1.8, 0.6, 4.2), _m["carro"], false)
-	_caixa(Vector3(cx, 1.08, cz + 0.3), Vector3(1.6, 0.5, 2.0), _m["vidro_escuro"], false)
+	var lata: Material = _m["carro"]
+	var vidro: Material = _m["vidro_escuro"]
+	var cromo := _mat_cor(Color(0.75, 0.75, 0.78), 0.2, 0.9)
+	var borracha := _mat_cor(Color(0.03, 0.03, 0.03), 0.8)
+	_caixa(Vector3(cx, 0.55, cz), Vector3(1.76, 0.5, 4.2), lata, false)
+	_caixa(Vector3(cx, 0.27, cz), Vector3(1.66, 0.1, 3.9), borracha, false)
+	_caixa(Vector3(cx, 0.805, cz - 1.35), Vector3(1.66, 0.02, 1.2), lata, false)
+	_caixa(Vector3(cx, 1.3, cz + 0.42), Vector3(1.42, 0.06, 1.18), lata, false)
+	_caixa(Vector3(cx, 1.04, cz - 0.4), Vector3(1.4, 0.7, 0.03), vidro, false, Vector3(0.8, 0, 0))
+	_caixa(Vector3(cx, 1.04, cz + 1.25), Vector3(1.4, 0.7, 0.03), vidro, false, Vector3(-0.8, 0, 0))
+	_caixa(Vector3(cx, 0.6, cz - 2.11), Vector3(0.95, 0.2, 0.02), borracha, false)
+	for k in 3:
+		_caixa(Vector3(cx, 0.53 + k * 0.07, cz - 2.125), Vector3(0.93, 0.015, 0.01), cromo, false)
+	_caixa(Vector3(cx, 0.36, cz - 2.14), Vector3(1.82, 0.12, 0.1), cromo, false)
+	_caixa(Vector3(cx, 0.36, cz + 2.14), Vector3(1.82, 0.12, 0.1), cromo, false)
+	_caixa(Vector3(cx, 0.47, cz - 2.13), Vector3(0.42, 0.12, 0.01), _m["branco"], false)
+	_caixa(Vector3(cx, 0.5, cz + 2.12), Vector3(0.42, 0.13, 0.01), _m["branco"], false)
+	_texto(Vector3(cx, 0.5, cz + 2.13), "GZT-1994", 26, Color(0.05, 0.05, 0.05), 0.0, 0.0045)
+	_cilindro(Vector3(cx - 0.75, 1.15, cz - 1.7), 0.004, 0.006, 0.9, _m["metal_escuro"], 4)
 	_colisao_caixa(Vector3(cx, 0.7, cz), Vector3(1.9, 1.4, 4.3))
 	for lado in [-1.0, 1.0]:
+		var x: float = cx + 0.715 * lado
+		_caixa(Vector3(x, 1.05, cz + 0.42), Vector3(0.03, 0.42, 1.28), vidro, false)
+		_caixa(Vector3(x, 1.05, cz + 0.42), Vector3(0.05, 0.46, 0.07), lata, false)
+		_caixa(Vector3(cx + 0.885 * lado, 0.6, cz), Vector3(0.02, 0.05, 3.9), borracha, false)
+		for z in [-0.62, 0.42, 1.38]:
+			_caixa(Vector3(cx + 0.882 * lado, 0.6, cz + z), Vector3(0.01, 0.48, 0.015), borracha, false)
+		for z in [0.1, 1.1]:
+			_caixa(Vector3(cx + 0.89 * lado, 0.72, cz + z), Vector3(0.02, 0.03, 0.13), cromo, false)
+		_caixa(Vector3(cx + 0.95 * lado, 0.96, cz - 0.5), Vector3(0.1, 0.08, 0.05), borracha, false)
 		for frente in [-1.0, 1.0]:
-			_cilindro(Vector3(cx + 0.86 * lado, 0.32, cz + 1.35 * frente), 0.32, 0.32, 0.22, _m["pneu"], 10, Vector3(0, 0, PI / 2.0))
-		_caixa(Vector3(cx + 0.6 * lado, 0.62, cz - 2.1), Vector3(0.35, 0.14, 0.04), _m["lampada"], false)
+			var roda := Vector3(cx + 0.86 * lado, 0.32, cz + 1.35 * frente)
+			_cilindro(roda, 0.32, 0.32, 0.22, _m["pneu"], 14, Vector3(0, 0, PI / 2.0))
+			_cilindro(roda + Vector3(0.02 * lado, 0, 0), 0.19, 0.19, 0.22, cromo, 12, Vector3(0, 0, PI / 2.0))
+			_cilindro(roda + Vector3(0.03 * lado, 0, 0), 0.07, 0.07, 0.22, borracha, 8, Vector3(0, 0, PI / 2.0))
+		_caixa(Vector3(cx + 0.6 * lado, 0.62, cz - 2.11), Vector3(0.35, 0.14, 0.04), _m["lampada"], false)
+		_caixa(Vector3(cx + 0.6 * lado, 0.62, cz - 2.095), Vector3(0.39, 0.18, 0.03), cromo, false)
 		_caixa(Vector3(cx + 0.65 * lado, 0.65, cz + 2.1), Vector3(0.3, 0.12, 0.04), _m["vermelho_luz"], false)
+		_caixa(Vector3(cx + 0.65 * lado, 0.53, cz + 2.1), Vector3(0.3, 0.06, 0.04), _m["laranja_luz"], false)
 		var farol := SpotLight3D.new()
 		farol.position = Vector3(cx + 0.6 * lado, 0.65, cz - 2.2)
 		farol.rotation = Vector3(-0.07, 0, 0)
@@ -518,6 +599,15 @@ func _criar_casas() -> void:
 		_janela(Vector3(face, 1.6, cz - fundo * 0.25), normal, 1.2, 1.0, acesas[0], false)
 		_janela(Vector3(face, 1.6, cz + fundo * 0.25), normal, 1.2, 1.0, acesas[1], false)
 		_caixa(Vector3(face + normal.x * 0.11, 1.05, cz), Vector3(0.04, 2.1, 1.0), _m["madeira_escura"], false)
+		# Detalhes: barrado de pedra, batente da porta, degrau, maçaneta e chaminé.
+		_caixa(Vector3(cx, 0.2, cz), Vector3(largura + 0.08, 0.4, fundo + 0.08), _m["pedra"], false)
+		_caixa(Vector3(face + normal.x * 0.12, 2.15, cz), Vector3(0.06, 0.1, 1.2), _m["madeira"], false)
+		for lado_porta in [-1.0, 1.0]:
+			_caixa(Vector3(face + normal.x * 0.12, 1.05, cz + 0.55 * lado_porta), Vector3(0.06, 2.1, 0.1), _m["madeira"], false)
+		_caixa(Vector3(face + normal.x * 0.45, 0.08, cz), Vector3(0.6, 0.16, 1.4), _m["pedra"], false)
+		_esfera(Vector3(face + normal.x * 0.15, 1.0, cz + 0.32), 0.035, _m["metal"], 6)
+		_caixa(Vector3(cx + largura * 0.22, altura + 1.1, cz + fundo * 0.22), Vector3(0.5, 1.8, 0.5), _m["pedra"])
+		_caixa(Vector3(cx + largura * 0.22, altura + 2.02, cz + fundo * 0.22), Vector3(0.6, 0.08, 0.6), _m["metal_escuro"], false)
 		if acesas[0]:
 			_luz(Vector3(face + normal.x * 1.2, 1.8, cz - fundo * 0.25), Color(1.0, 0.75, 0.45), 0.6, 4.0)
 
@@ -618,14 +708,14 @@ func _criar_cafe() -> void:
 	_interativo("marta", Vector3(-13.4, 1.6, 14.7), "Falar com Dona Marta", 2.7)
 
 	var delegado := Personagem.new()
-	delegado.montar({"roupa": Color(0.3, 0.27, 0.2), "calca": Color(0.18, 0.16, 0.12), "sentado": true, "chapeu": true, "distintivo": true, "pele": Color(0.62, 0.45, 0.34), "fase": 1.3})
+	delegado.montar({"roupa": Color(0.3, 0.27, 0.2), "calca": Color(0.18, 0.16, 0.12), "sentado": true, "chapeu": true, "distintivo": true, "bigode": true, "cabelo": Color(0.1, 0.08, 0.06), "pele": Color(0.62, 0.45, 0.34), "fase": 1.3})
 	delegado.position = Vector3(-11.0, 0.16, 16.6)
 	add_child(delegado)
 	personagens["delegado"] = delegado
 	_interativo("delegado", Vector3(-11.0, 1.55, 16.6), "Falar com o delegado", 2.4)
 
 	var joaquim := Personagem.new()
-	joaquim.montar({"roupa": Color(0.25, 0.3, 0.38), "cabelo": Color(0.75, 0.75, 0.72), "sentado": true, "dormindo": true, "fase": 2.0})
+	joaquim.montar({"roupa": Color(0.25, 0.3, 0.38), "cabelo": Color(0.75, 0.75, 0.72), "sentado": true, "dormindo": true, "barba": true, "fase": 2.0})
 	joaquim.position = Vector3(-17.72, -0.14, 21.6)
 	joaquim.rotation.y = -PI / 2.0
 	add_child(joaquim)
@@ -831,38 +921,17 @@ func _criar_cabana_e_lago() -> void:
 	var x1 := -19.0
 	var z1 := -117.0
 	_predio(x0, z0, x1, z1, 2.7, _m["madeira_escura"], _m["madeira"], "leste", 3.0, 1.2)
-	_janela(Vector3(x0, 1.5, -120.0), Vector3(-1, 0, 0), 1.0, 0.8, false)
-
-	# Mesa com o rádio velho, o gravador e o abajur vermelho.
-	_caixa(Vector3(-23.8, 0.76, -121.9), Vector3(1.4, 0.05, 0.8), _m["madeira"], false)
-	for dx in [-0.62, 0.62]:
-		for dz in [-0.33, 0.33]:
-			_caixa(Vector3(-23.8 + dx, 0.37, -121.9 + dz), Vector3(0.06, 0.74, 0.06), _m["madeira"], false)
-	_colisao_caixa(Vector3(-23.8, 0.4, -121.9), Vector3(1.4, 0.8, 0.8))
-	_caixa(Vector3(-24.2, 0.93, -122.05), Vector3(0.45, 0.28, 0.22), _m["madeira_escura"], false)
-	_caixa(Vector3(-24.2, 0.95, -121.93), Vector3(0.18, 0.06, 0.01), _m["laranja_luz"], false)
-	_interativo("radio_cabana", Vector3(-24.2, 0.95, -122.0), "Desligar o rádio", 2.8)
-	_caixa(Vector3(-23.25, 0.82, -121.75), Vector3(0.28, 0.07, 0.16), _m["metal"], false)
-	for dx in [-0.06, 0.06]:
-		_cilindro(Vector3(-23.25 + dx, 0.86, -121.75), 0.035, 0.035, 0.01, _m["preto"], 8)
-	_interativo("gravador", Vector3(-23.25, 0.85, -121.75), "Usar o gravador", 2.8)
-	_cilindro(Vector3(-24.5, 0.82, -121.65), 0.06, 0.08, 0.08, _m["metal_escuro"], 8)
-	_esfera(Vector3(-24.5, 0.95, -121.65), 0.08, _m["vermelho_luz"], 8)
-	var luz_vermelha := _luz(Vector3(-24.4, 1.15, -121.5), Color(1.0, 0.12, 0.08), 1.4, 5.5)
-	var luz_teto := _luz(Vector3(-22.5, 2.35, -120.0), Color(1.0, 0.78, 0.5), 0.45, 5.0)
-	_piscar(luz_teto, 0.08)
-	_luzes_cabana.append(luz_vermelha)
-	_luzes_cabana.append(luz_teto)
-	_caixa(Vector3(-23.8, 0.45, -121.2), Vector3(0.45, 0.06, 0.45), _m["madeira"], false)
-	_caixa(Vector3(-25.4, 0.22, -118.4), Vector3(0.9, 0.45, 2.0), _m["madeira"], true)
-	_caixa(Vector3(-25.4, 0.47, -118.4), Vector3(0.92, 0.06, 1.9), _m["estofado"], false)
-
-	# Fotos da antena na parede.
-	for i in 4:
-		var pos := Vector3(-22.9 + i * 0.42, 1.5 + (i % 2) * 0.18, -122.88)
-		_caixa(pos, Vector3(0.2, 0.15, 0.01), _m["branco"], false)
-		_caixa(pos + Vector3(0, 0, 0.006), Vector3(0.16, 0.11, 0.004), _m["preto"], false)
-	_interativo("fotos", Vector3(-22.3, 1.6, -122.8), "Olhar as fotos", 2.6)
+	# Por fora é uma cabana comum, mas as janelas e a fresta da porta vazam
+	# uma luz vermelha. Por dentro, ela vira o quarto das cortinas.
+	var vermelho_janela := _mat_emissivo(Color(0.9, 0.05, 0.04), 2.2)
+	_caixa(Vector3(x0 - 0.12, 1.5, -120.0), Vector3(0.04, 0.8, 1.0), vermelho_janela, false)
+	_caixa(Vector3(x1 + 0.12, 1.5, -121.8), Vector3(0.04, 0.7, 0.8), vermelho_janela, false)
+	_caixa(Vector3(x1 + 0.03, 1.12, -120.0), Vector3(0.1, 2.24, 1.2), _m["madeira"])
+	_caixa(Vector3(x1 + 0.09, 1.1, -119.62), Vector3(0.05, 0.05, 0.05), _m["metal"], false)
+	_caixa(Vector3(x1 + 0.09, 0.02, -120.0), Vector3(0.03, 0.03, 1.1), vermelho_janela, false)
+	_luz(Vector3(x1 + 0.9, 1.4, -121.8), Color(1.0, 0.1, 0.06), 1.1, 4.5)
+	_luz(Vector3(x1 + 0.6, 0.3, -120.0), Color(1.0, 0.1, 0.06), 0.6, 2.5)
+	_interativo("porta_cabana", Vector3(x1 + 0.1, 1.3, -120.0), "Entrar na cabana", 2.8)
 
 	# Lago.
 	var lago := CylinderMesh.new()
@@ -886,6 +955,218 @@ func _criar_cabana_e_lago() -> void:
 		var p := CENTRO_LAGO + Vector2(cos(a), sin(a)) * (RAIO_LAGO + _rng.randf_range(0.0, 0.6))
 		var pedra := _esfera(Vector3(p.x, 0.08, p.y), _rng.randf_range(0.2, 0.5), _m["pedra"], 5)
 		pedra.scale = Vector3(1.0, 0.5, 0.9)
+
+
+# ------------------------------------------------------ quarto das cortinas
+
+## O lado de dentro da cabana: um corredor e uma sala fechados por cortinas
+## de veludo vermelho (malha gerada com dobras), piso em zigue-zague preto e
+## branco (shader), poltronas, abajures de pé, uma estátua sem rosto e a mesa
+## com o gravador. Corredor: x 98,75 a 101,25 e z -100 a -108.
+## Sala: x 94 a 106 e z -108 a -122.
+func _criar_quarto() -> void:
+	var m_cortina := ShaderMaterial.new()
+	m_cortina.shader = SHADER_CORTINA
+	var m_piso := ShaderMaterial.new()
+	m_piso.shader = SHADER_PISO
+	var m_teto := _mat_cor(Color(0.035, 0.008, 0.01), 1.0)
+	var m_veludo := _mat_cor(Color(0.3, 0.03, 0.04), 0.75)
+	var m_marmore := _mat_cor(Color(0.78, 0.76, 0.72), 0.3)
+	var m_dourado := _mat_cor(Color(0.55, 0.42, 0.18), 0.35, 0.8)
+	var m_laca := _mat_cor(Color(0.06, 0.035, 0.03), 0.15)
+	_m_cupula = _mat_emissivo(Color(1.0, 0.82, 0.58), 1.3)
+
+	var piso_corredor := PlaneMesh.new()
+	piso_corredor.size = Vector2(2.5, 8.0)
+	_malha(piso_corredor, Vector3(100, 0.006, -104), m_piso)
+	var piso_sala := PlaneMesh.new()
+	piso_sala.size = Vector2(12, 14)
+	_malha(piso_sala, Vector3(100, 0.006, -115), m_piso)
+	_caixa(Vector3(100, 3.35, -104), Vector3(2.7, 0.1, 8.2), m_teto, false)
+	_caixa(Vector3(100, 4.35, -115), Vector3(12.4, 0.1, 14.4), m_teto, false)
+	_caixa(Vector3(100, 3.85, -108.0), Vector3(2.6, 1.0, 0.12), m_veludo, false)
+
+	# Cada cortina: início, fim, direção para dentro do quarto e altura.
+	var paredes := [
+		[Vector2(98.75, -100.0), Vector2(98.75, -108.0), Vector2(1, 0), 3.3],
+		[Vector2(101.25, -100.0), Vector2(101.25, -108.0), Vector2(-1, 0), 3.3],
+		[Vector2(98.75, -100.0), Vector2(101.25, -100.0), Vector2(0, -1), 3.3],
+		[Vector2(94.0, -108.0), Vector2(94.0, -122.0), Vector2(1, 0), 4.3],
+		[Vector2(106.0, -108.0), Vector2(106.0, -122.0), Vector2(-1, 0), 4.3],
+		[Vector2(94.0, -122.0), Vector2(106.0, -122.0), Vector2(0, 1), 4.3],
+		[Vector2(94.0, -108.0), Vector2(98.75, -108.0), Vector2(0, -1), 4.3],
+		[Vector2(101.25, -108.0), Vector2(106.0, -108.0), Vector2(0, -1), 4.3],
+	]
+	for p in paredes:
+		var a: Vector2 = p[0]
+		var b: Vector2 = p[1]
+		var n: Vector2 = p[2]
+		_cortina(a, b, n, p[3], m_cortina)
+		# Parede invisível logo atrás da cortina.
+		var centro := (a + b) / 2.0 - n * 0.2
+		var ao_longo_de_x := absf(a.y - b.y) < 0.01
+		var tamanho := Vector3(absf(b.x - a.x) + 0.4, 4.4, 0.3) if ao_longo_de_x else Vector3(0.3, 4.4, absf(b.y - a.y) + 0.4)
+		_colisao_caixa(Vector3(centro.x, 2.2, centro.y), tamanho)
+
+	# Mesa redonda com o gravador, o rádio e, mais tarde, o revólver.
+	var mesa := MESA_QUARTO
+	_cilindro(mesa + Vector3(0, 0.72, 0), 0.5, 0.5, 0.04, m_laca, 16)
+	_cilindro(mesa + Vector3(0, 0.36, 0), 0.04, 0.05, 0.7, m_dourado, 8)
+	_cilindro(mesa + Vector3(0, 0.02, 0), 0.25, 0.28, 0.04, m_dourado, 12)
+	_colisao_caixa(mesa + Vector3(0, 0.4, 0), Vector3(0.9, 0.8, 0.9))
+	_caixa(mesa + Vector3(0.16, 0.775, 0.02), Vector3(0.28, 0.07, 0.16), _m["metal"], false)
+	for dx in [-0.06, 0.06]:
+		_cilindro(mesa + Vector3(0.16 + dx, 0.815, 0.02), 0.035, 0.035, 0.01, _m["preto"], 8)
+	_interativo("gravador", mesa + Vector3(0.16, 0.8, 0.02), "Usar o gravador", 2.6)
+	_caixa(mesa + Vector3(-0.2, 0.86, -0.14), Vector3(0.34, 0.24, 0.16), _m["madeira_escura"], false)
+	_caixa(mesa + Vector3(-0.2, 0.88, -0.055), Vector3(0.16, 0.05, 0.01), _m["laranja_luz"], false)
+	_interativo("radio_cabana", mesa + Vector3(-0.2, 0.88, -0.1), "Desligar o rádio", 2.6)
+	_no_revolver = Node3D.new()
+	_no_revolver.position = mesa + Vector3(-0.02, 0.755, 0.24)
+	_no_revolver.rotation.y = 0.5
+	add_child(_no_revolver)
+	var m_arma := _mat_cor(Color(0.1, 0.1, 0.11), 0.3, 0.85)
+	for peca in [[Vector3(0, 0.012, -0.1), Vector3(0.022, 0.022, 0.17)], [Vector3(0, 0.015, 0.0), Vector3(0.03, 0.05, 0.09)], [Vector3(0, 0.012, 0.08), Vector3(0.028, 0.03, 0.09)]]:
+		var no_peca := MeshInstance3D.new()
+		var caixa_peca := BoxMesh.new()
+		caixa_peca.size = peca[1]
+		no_peca.mesh = caixa_peca
+		no_peca.position = peca[0]
+		no_peca.material_override = m_arma
+		_no_revolver.add_child(no_peca)
+	var bilhete := MeshInstance3D.new()
+	var papel := BoxMesh.new()
+	papel.size = Vector3(0.12, 0.002, 0.16)
+	bilhete.mesh = papel
+	bilhete.position = Vector3(0.12, -0.003, 0.02)
+	bilhete.material_override = _m["papel"]
+	_no_revolver.add_child(bilhete)
+	_no_revolver.visible = false
+	_interativo("revolver", mesa + Vector3(-0.02, 0.77, 0.24), "Pegar o revólver", 2.6, false)
+
+	_poltrona(Vector3(96.6, 0, -114.5), -PI / 2.0, m_veludo, m_dourado)
+	_poltrona(Vector3(103.4, 0, -114.5), PI / 2.0, m_veludo, m_dourado)
+	_poltrona(Vector3(100.0, 0, -120.3), PI, m_veludo, m_dourado)
+	var cantos := [Vector3(95.0, 0, -109.0), Vector3(105.0, 0, -109.0), Vector3(95.0, 0, -121.0), Vector3(105.0, 0, -121.0)]
+	for i in cantos.size():
+		_abajur(cantos[i], i >= 2, m_dourado)
+	_estatua(Vector3(97.3, 0, -121.2), m_marmore)
+
+	# Mesinha com as fotos da antena, encostada na cortina da direita.
+	var mesinha := Vector3(105.3, 0, -116.8)
+	_caixa(mesinha + Vector3(0, 0.7, 0), Vector3(0.5, 0.04, 0.5), m_laca, false)
+	_cilindro(mesinha + Vector3(0, 0.35, 0), 0.03, 0.03, 0.7, m_dourado, 6)
+	_colisao_caixa(mesinha + Vector3(0, 0.4, 0), Vector3(0.55, 0.8, 0.55))
+	for i in 3:
+		var foto := _caixa(mesinha + Vector3(0.05, 0.8, -0.14 + i * 0.14), Vector3(0.01, 0.15, 0.12), _m["branco"], false)
+		foto.rotation.z = 0.15
+		var dentro := _caixa(mesinha + Vector3(0.043, 0.8, -0.14 + i * 0.14), Vector3(0.004, 0.11, 0.09), _m["preto"], false)
+		dentro.rotation.z = 0.15
+	_interativo("fotos", mesinha + Vector3(0, 0.85, 0), "Olhar as fotos", 2.6)
+
+	var geral := _luz(Vector3(100, 3.9, -115), Color(1.0, 0.3, 0.25), 0.55, 14.0)
+	_luzes_quarto.append(geral)
+	_luzes_quarto.append(_luz(Vector3(100, 2.8, -103), Color(1.0, 0.35, 0.3), 0.6, 7.0))
+
+	pontos["quarto_entrada"] = Vector3(100, 0, -100.9)
+	pontos["elias_poltrona"] = Vector3(103.3, 0.5, -114.5)
+	pontos["elias_escuro"] = Vector3(103.3, 0.8, -114.5)
+	pontos["som_quarto"] = Vector3(100, 2.0, -116.0)
+	pontos["som_radio_cabana"] = mesa + Vector3(-0.2, 0.9, -0.14)
+
+	elias = Elias.new()
+	elias.name = "Elias"
+	add_child(elias)
+	elias.pontos = [
+		Vector3(96.2, 0, -110.4), Vector3(103.8, 0, -110.4), Vector3(95.8, 0, -117.6),
+		Vector3(104.3, 0, -118.6), Vector3(101.8, 0, -120.4), Vector3(98.2, 0, -119.6),
+	]
+
+
+## Cortina com dobras: uma superfície que ondula (seno) ao longo da parede.
+## A normal de cada vértice sai da derivada da onda, e a cor do vértice
+## guarda se ele está numa dobra (escuro) ou numa crista (claro).
+func _cortina(a: Vector2, b: Vector2, n: Vector2, altura: float, mat: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var d := b - a
+	var comprimento := d.length()
+	d /= comprimento
+	var onda := 0.42
+	var amplitude := 0.07
+	var k := TAU / onda
+	var colunas := int(ceil(comprimento / 0.06))
+	var linhas := 6
+	# O Godot desenha a face da frente quando os vértices vêm no sentido
+	# horário. Visto de dentro do quarto, "s" cresce para a direita ou para a
+	# esquerda conforme a parede, e a ordem dos vértices muda junto.
+	var s_para_direita := d.dot(Vector2(n.y, -n.x)) > 0.0
+	for i in colunas:
+		var s0 := comprimento * i / colunas
+		var s1 := comprimento * (i + 1) / colunas
+		for j in linhas:
+			var y0 := altura * j / linhas
+			var y1 := altura * (j + 1) / linhas
+			var cantos := [[s0, y0], [s1, y1], [s1, y0], [s0, y0], [s0, y1], [s1, y1]]
+			if not s_para_direita:
+				cantos = [[s0, y0], [s1, y0], [s1, y1], [s0, y0], [s1, y1], [s0, y1]]
+			for c in cantos:
+				var s: float = c[0]
+				var desloc := amplitude * (1.0 + sin(k * s))
+				var p := a + d * s + n * desloc
+				var normal2 := (n - d * amplitude * k * cos(k * s)).normalized()
+				var claro := 0.5 + 0.5 * sin(k * s)
+				st.set_color(Color(claro, claro, claro))
+				st.set_normal(Vector3(normal2.x, 0.0, normal2.y))
+				st.add_vertex(Vector3(p.x, c[1], p.y))
+	var no := _malha(st.commit(), Vector3.ZERO, mat, Vector3.ZERO, false)
+	no.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## Poltrona de veludo; a frente dela é o -Z local, girado por rot_y.
+func _poltrona(pos: Vector3, rot_y: float, veludo: Material, pes: Material) -> void:
+	var peca := Node3D.new()
+	peca.position = pos
+	peca.rotation.y = rot_y
+	add_child(peca)
+	var partes := [
+		[Vector3(0, 0.25, 0), Vector3(0.8, 0.3, 0.7), veludo],
+		[Vector3(0, 0.44, -0.02), Vector3(0.84, 0.12, 0.74), veludo],
+		[Vector3(0, 0.88, 0.32), Vector3(0.86, 0.95, 0.16), veludo],
+		[Vector3(-0.42, 0.62, 0.0), Vector3(0.14, 0.34, 0.76), veludo],
+		[Vector3(0.42, 0.62, 0.0), Vector3(0.14, 0.34, 0.76), veludo],
+	]
+	for dx in [-0.33, 0.33]:
+		for dz in [-0.28, 0.28]:
+			partes.append([Vector3(dx, 0.05, dz), Vector3(0.05, 0.1, 0.05), pes])
+	for parte in partes:
+		var caixa := BoxMesh.new()
+		caixa.size = parte[1]
+		var no := MeshInstance3D.new()
+		no.mesh = caixa
+		no.position = parte[0]
+		no.material_override = parte[2]
+		peca.add_child(no)
+	_colisao_caixa(pos + Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.85), Vector3(0, rot_y, 0))
+
+
+func _abajur(pos: Vector3, sombra: bool, metal: Material) -> void:
+	_cilindro(pos + Vector3(0, 0.02, 0), 0.18, 0.2, 0.04, metal, 10)
+	_cilindro(pos + Vector3(0, 0.82, 0), 0.015, 0.015, 1.6, metal, 6)
+	_cilindro(pos + Vector3(0, 1.66, 0), 0.16, 0.3, 0.34, _m_cupula, 12)
+	var luz := _luz(pos + Vector3(0, 1.45, 0), Color(1.0, 0.72, 0.45), 1.8, 8.5, sombra)
+	_luzes_quarto.append(luz)
+	_piscar(luz, 0.0)
+	_colisao_caixa(pos + Vector3(0, 0.8, 0), Vector3(0.35, 1.6, 0.35))
+
+
+## Estátua pálida sem rosto num pedestal, com um braço erguido.
+func _estatua(pos: Vector3, marmore: Material) -> void:
+	_caixa(pos + Vector3(0, 0.5, 0), Vector3(0.5, 1.0, 0.5), marmore)
+	_cilindro(pos + Vector3(0, 1.38, 0), 0.12, 0.2, 0.76, marmore, 10)
+	_esfera(pos + Vector3(0, 1.88, 0), 0.11, marmore, 10)
+	var braco := _cilindro(pos + Vector3(0.18, 1.72, 0), 0.035, 0.04, 0.5, marmore, 6)
+	braco.rotation.z = -0.5
 
 
 func _livre_para_arvore(p: Vector2) -> bool:

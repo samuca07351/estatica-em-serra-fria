@@ -16,6 +16,7 @@ const CORES_NOMES := {
 	"Seu Joaquim": Color(0.88, 0.82, 0.68),
 	"???": Color(1.0, 0.3, 0.28),
 	"Lúcia (fita)": Color(1.0, 0.42, 0.4),
+	"Elias": Color(0.95, 0.8, 0.3),
 }
 
 var sons: Node
@@ -43,6 +44,9 @@ var _seta: Label
 var _nota: Control
 var _nota_titulo: Label
 var _nota_texto: Label
+var _municao: Label
+var _vermelho: ColorRect
+var _tempo_acerto := 0.0
 
 var _falas: Array = []
 var _indice := 0
@@ -123,6 +127,20 @@ func _montar_jogo() -> void:
 	_capitulo.position = Vector2(0, 150)
 	_capitulo.size = Vector2(1280, 120)
 	_capitulo.modulate.a = 0.0
+
+	# Balas do revólver, no canto de baixo à direita.
+	_municao = _rotulo(self, "", 24, Color(0.95, 0.9, 0.8))
+	_municao.position = Vector2(930, 640)
+	_municao.size = Vector2(320, 40)
+	_municao.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_municao.visible = false
+
+	# Clarão vermelho quando o Elias alcança o jogador.
+	_vermelho = ColorRect.new()
+	_vermelho.color = Color(0.6, 0.0, 0.0, 0.0)
+	_vermelho.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vermelho.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_vermelho)
 
 	_demo = _rotulo(self, "MODO DEMONSTRAÇÃO (piloto automático)", 14, Color(1, 1, 1, 0.55))
 	_demo.position = Vector2(930, 22)
@@ -242,7 +260,7 @@ func _montar_pausa() -> void:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.position = Vector2(0, 260)
 	t.size = Vector2(1280, 80)
-	var a := _rotulo(_pausa, "Esc ou E para continuar\nW A S D andar  |  mouse ou setas olhar  |  E interagir  |  F lanterna  |  F11 tela cheia", 18, Color(0.85, 0.85, 0.85))
+	var a := _rotulo(_pausa, "Esc ou E para continuar\nW A S D andar  |  mouse ou setas olhar  |  E interagir  |  F lanterna  |  F11 tela cheia\nCom o revólver: clique ou E atira, R recarrega", 18, Color(0.85, 0.85, 0.85))
 	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	a.position = Vector2(0, 360)
 	a.size = Vector2(1280, 60)
@@ -397,6 +415,30 @@ func mostrar_jogo(sim: bool) -> void:
 	_objetivo_caixa.visible = sim and _objetivo.text != ""
 	if not sim:
 		_dica.text = ""
+		_municao.visible = false
+
+
+func mostrar_municao(sim: bool) -> void:
+	_municao.visible = sim
+
+
+func atualizar_municao(balas: int, recarregando: bool) -> void:
+	if recarregando:
+		_municao.text = "recarregando..."
+	else:
+		_municao.text = ".38   " + "● ".repeat(balas) + "○ ".repeat(6 - balas)
+
+
+## A mira fica vermelha e maior por um instante quando o tiro acerta.
+func acerto() -> void:
+	_tempo_acerto = 0.18
+
+
+## Clarão vermelho na tela.
+func dano() -> void:
+	_vermelho.color.a = 0.55
+	var tw := create_tween()
+	tw.tween_property(_vermelho, "color:a", 0.0, 0.9)
 
 
 func mostrar_titulo(sim: bool) -> void:
@@ -417,6 +459,15 @@ func definir_demo(sim: bool) -> void:
 
 func _process(delta: float) -> void:
 	_tempo += delta
+	if _tempo_acerto > 0.0:
+		_tempo_acerto -= delta
+		_mira.color = Color(1.0, 0.15, 0.1, 0.95)
+		_mira.size = Vector2(10, 10)
+		_mira.position = Vector2(635, 355)
+	else:
+		_mira.color = Color(1, 1, 1, 0.55)
+		_mira.size = Vector2(4, 4)
+		_mira.position = Vector2(638, 358)
 	if _titulo.visible:
 		_titulo_piscar.modulate.a = 0.45 + 0.55 * absf(sin(_tempo * 2.2))
 	if _fim.visible:

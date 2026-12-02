@@ -7,10 +7,12 @@ extends Node3D
 ##   --demo  liga o piloto automático (usado para gravar o vídeo)
 ##   --log   imprime no console os eventos da história
 ##   --fotos=3,40,90 --pasta-fotos=C:/pasta  salva a tela nesses segundos (para o README)
+##   --teste=cabana  começa na porta da cabana (para testar o fim sem jogar tudo)
 
 const Controles := preload("res://scripts/controles.gd")
 const Roteiro := preload("res://scripts/roteiro.gd")
 const PilotoAutomatico := preload("res://scripts/piloto_automatico.gd")
+const Arma := preload("res://scripts/arma.gd")
 
 enum Estado { TITULO, JOGANDO, PAUSADO, FIM }
 
@@ -40,6 +42,11 @@ var _falou := {}
 var _proxima_falha := 25.0
 var _fotos: Array = []
 var _pasta_fotos := ""
+var arma: Node3D
+var combate := false
+var piloto: Node
+var _no_quarto := false
+var _teste := ""
 
 
 func _ready() -> void:
@@ -56,6 +63,8 @@ func _ready() -> void:
 				_fotos.append(parte.to_float())
 		elif arg.begins_with("--pasta-fotos="):
 			_pasta_fotos = arg.trim_prefix("--pasta-fotos=")
+		elif arg.begins_with("--teste="):
+			_teste = arg.trim_prefix("--teste=")
 	mundo.construir()
 	mundo.definir_jogador(jogador)
 	sons.preparar()
@@ -66,15 +75,25 @@ func _ready() -> void:
 	jogador.lanterna_alternada.connect(sons.clique)
 	jogador.position = mundo.pontos["inicio"]
 	jogador.bloqueado = true
+	arma = Arma.new()
+	arma.process_mode = Node.PROCESS_MODE_PAUSABLE
+	jogador.camera.add_child(arma)
+	arma.configurar(jogador.camera, [jogador.get_rid()])
+	arma.recarga_comecou.connect(sons.recarga)
+	mundo.elias.configurar_som(sons.stream("riso"))
+	mundo.elias.agarrou.connect(_elias_agarrou)
+	mundo.elias.morreu.connect(_elias_morreu)
 	camera_titulo.make_current()
 	hud.mostrar_titulo(true)
 	hud.mostrar_jogo(false)
 	sons.tocar_vento()
 	if modo_demo:
-		var piloto := PilotoAutomatico.new()
+		piloto = PilotoAutomatico.new()
 		piloto.principal = self
 		add_child(piloto)
 	registrar_evento("jogo iniciado" + (" (demonstração)" if modo_demo else ""))
+	if _teste != "":
+		_iniciar_teste.call_deferred()
 
 
 func nome_do_estado() -> String:
@@ -177,7 +196,7 @@ func _mudar_etapa(n: int) -> void:
 		var cap: Array = Roteiro.CAPITULOS[n]
 		hud.capitulo(cap[0], cap[1])
 	mundo.ativar("fita", n == 3)
-	sons.definir_tensao([0.0, 0.0, 0.15, 0.35, 0.6, 0.85][clampi(n, 0, 5)])
+	sons.definir_tensao([0.0, 0.0, 0.15, 0.35, 0.6, 0.7, 0.55, 0.85, 1.0][clampi(n, 0, 8)])
 	registrar_evento("etapa %d: %s" % [n, Roteiro.OBJETIVOS.get(n, "")])
 
 
@@ -194,6 +213,15 @@ func _atualizar_jogo(_delta: float) -> void:
 		return
 	if em_cena:
 		hud.dica("")
+		return
+	if combate:
+		_alvo = {}
+		hud.dica("[Clique] ou [E] atirar      [R] recarregar")
+		hud.atualizar_municao(arma.balas, arma.recarregando)
+		if Input.is_action_just_pressed("atirar") or Input.is_action_just_pressed("interagir"):
+			_atirar()
+		elif Input.is_action_just_pressed("recarregar"):
+			arma.recarregar()
 		return
 	_alvo = _procurar_interativo()
 	hud.dica("" if _alvo.is_empty() else "[E]  " + _alvo["texto"])
@@ -263,11 +291,19 @@ func _interagir(id: String) -> void:
 		"fita":
 			if etapa == 3:
 				_cena_fita()
+		"porta_cabana":
+			if etapa >= 4 and not _no_quarto:
+				_cena_entrar_quarto()
+			else:
+				_falar("porta_cedo")
 		"gravador":
-			if etapa >= 4:
-				_cena_final()
+			if etapa == 6:
+				_cena_fita_quarto()
 			else:
 				_falar("gravador_vazio")
+		"revolver":
+			if etapa == 7:
+				_cena_revolver()
 		_:
 			_falar(id)
 
@@ -282,8 +318,8 @@ func _verificar_gatilhos() -> void:
 	if etapa == 4 and not _chegou_cabana and p.distance_to(mundo.pontos["cabana"]) < 8.0:
 		_chegou_cabana = true
 		_mudar_etapa(5)
-	# Na floresta, a lanterna falha de vez em quando.
-	if etapa >= 4 and _tempo > _proxima_falha:
+	# Na floresta e no quarto, a lanterna falha de vez em quando.
+	if etapa >= 4 and etapa <= 6 and _tempo > _proxima_falha:
 		_proxima_falha = _tempo + 18.0 + fmod(_tempo * 7.31, 14.0)
 		jogador.falhar_lanterna(1.2)
 		_pulso_estatica(0.2)
@@ -351,29 +387,171 @@ func _cena_vulto_trilha() -> void:
 	_pulso_estatica(0.3)
 
 
-func _cena_final() -> void:
+## A porta da cabana leva ao quarto das cortinas (que fica longe do mapa).
+func _cena_entrar_quarto() -> void:
 	em_cena = true
-	etapa = 6
+	_no_quarto = true
+	hud.objetivo("")
+	sons.clique()
+	_pulso_estatica(0.7)
+	await hud.escurecer(1.0, 0.7)
+	sons.estalo()
+	jogador.global_position = mundo.pontos["quarto_entrada"]
+	jogador.velocity = Vector3.ZERO
+	jogador.rotation.y = 0.0
+	jogador.cabeca.rotation.x = 0.0
+	mundo.entrar_quarto()
+	registrar_evento("entrou no quarto das cortinas")
+	await get_tree().create_timer(0.8).timeout
+	_pulso_estatica(0.5)
+	await hud.escurecer(0.0, 1.6)
+	await _falar("quarto_chegada")
+	_mudar_etapa(6)
+	em_cena = false
+
+
+## A fita da Lúcia; no fim dela, o escuro e a risada. Quando a luz volta,
+## o Elias está agachado na poltrona e há um revólver na mesa.
+func _cena_fita_quarto() -> void:
+	em_cena = true
+	mundo.ativar("gravador", false)
+	mundo.ativar("radio_cabana", false)
 	hud.objetivo("")
 	sons.clique()
 	sons.silenciar_3d("som_radio_cabana")
 	sons.definir_sinal(0.15, 0.0)
 	await _falar("fita_gravador")
-	registrar_evento("fita ouvida, cena final")
-	mundo.apagar_cabana()
+	registrar_evento("fita ouvida, o Elias riu")
+	mundo.apagar_quarto(true)
+	jogador.forcar_lanterna_apagada(true)
+	sons.definir_tensao(1.0)
+	_estatica_base = 0.12
+	mundo.elias.rir_no_escuro(mundo.pontos["elias_escuro"])
+	await get_tree().create_timer(2.8).timeout
+	mundo.elias.sentar(mundo.pontos["elias_poltrona"])
+	mundo.mostrar_revolver()
+	mundo.apagar_quarto(false)
+	mundo.estrobo(true)
+	jogador.forcar_lanterna_apagada(false)
+	jogador.falhar_lanterna(0.8)
+	_estatica_base = 0.0
+	_pulso_estatica(0.9)
+	sons.susto()
+	await _virar_para(mundo.elias.ponto_mira(), 0.5)
+	_mudar_etapa(7)
+	em_cena = false
+
+
+func _cena_revolver() -> void:
+	em_cena = true
+	mundo.pegar_revolver()
+	sons.clique()
+	arma.equipar()
+	hud.atualizar_municao(arma.balas, false)
+	hud.mostrar_municao(true)
+	await _virar_para(mundo.elias.ponto_mira(), 0.6)
+	await _falar("revolver")
+	_mudar_etapa(8)
+	combate = true
+	mundo.elias.comecar()
+	registrar_evento("começou a luta com o Elias")
+	em_cena = false
+
+
+func _atirar() -> void:
+	var tiro: Dictionary = arma.disparar()
+	if tiro.is_empty():
+		return
+	sons.tiro()
+	_pulso_estatica(0.15)
+	jogador.cabeca.rotation.x = minf(jogador.cabeca.rotation.x + 0.035, 1.2)
+	var acerto: Dictionary = tiro["acerto"]
+	var acertou := false
+	if not acerto.is_empty() and mundo.elias.e_meu_corpo(acerto["collider"]):
+		acertou = mundo.elias.levar_tiro(acerto["position"])
+	elif _mira_assistida(tiro["origem"], tiro["direcao"]):
+		acertou = mundo.elias.levar_tiro(mundo.elias.ponto_mira())
+	if acertou:
+		sons.impacto()
+		sons.estalo()
+		hud.acerto()
+		_pulso_estatica(0.35)
+		registrar_evento("acertou o Elias (vida %d)" % mundo.elias.vida)
+	elif not acerto.is_empty():
+		arma.marcar_impacto(acerto["position"], acerto["normal"])
+
+
+## Ajuda na mira: se o tiro passou bem perto do peito do Elias e não há
+## nada no caminho, conta como acerto (com mouse a mira já é precisa; isso
+## ajuda no controle de videogame).
+func _mira_assistida(origem: Vector3, direcao: Vector3) -> bool:
+	if not mundo.elias.ativo():
+		return false
+	var para: Vector3 = mundo.elias.ponto_mira() - origem
+	if para.length() > 25.0 or direcao.angle_to(para) > 0.07:
+		return false
+	var consulta := PhysicsRayQueryParameters3D.create(origem, origem + para * 0.95, 1, [jogador.get_rid()])
+	return jogador.get_world_3d().direct_space_state.intersect_ray(consulta).is_empty()
+
+
+func _elias_agarrou() -> void:
+	sons.susto()
+	_pulso_estatica(1.0)
+	hud.dano()
+	jogador.falhar_lanterna(0.8)
+	registrar_evento("o Elias alcançou o jogador")
+
+
+func _elias_morreu() -> void:
+	combate = false
+	hud.mostrar_municao(false)
+	hud.dica("")
+	registrar_evento("o Elias morreu")
+	_cena_final()
+
+
+## Depois do Elias, o silêncio; a fita volta sozinha e a criatura aparece
+## atrás do jogador.
+func _cena_final() -> void:
+	em_cena = true
+	etapa = 9
+	hud.objetivo("")
+	mundo.estrobo(false)
+	sons.definir_tensao(0.0)
+	await get_tree().create_timer(2.0).timeout
+	await _falar("depois_elias")
+	arma.guardar()
+	sons.clique()
+	await _falar("fita_final")
+	registrar_evento("cena final")
+	mundo.apagar_quarto(true)
 	jogador.forcar_lanterna_apagada(true)
 	sons.definir_tensao(1.0)
 	sons.definir_sinal(0.8, 0.5)
 	_estatica_base = 0.15
 	await get_tree().create_timer(1.6).timeout
-	mundo.vulto.aparecer(mundo.pontos["vulto_porta"])
-	await _virar_para(mundo.pontos["vulto_porta"] + Vector3(0, 2.0, 0), 1.6)
+	# A criatura surge atrás do jogador (sempre dentro da sala).
+	var atras: Vector3 = jogador.global_position + jogador.global_basis.z * 2.8
+	atras = Vector3(clampf(atras.x, 95.0, 105.0), 0.0, clampf(atras.z, -121.0, -109.0))
+	mundo.vulto.aparecer(atras)
+	mundo.vulto.assustar(0.3)
+	sons.estalo()
+	await _virar_para(atras + Vector3(0, 1.9, 0), 1.6)
 	jogador.forcar_lanterna_apagada(false)
-	jogador.falhar_lanterna(1.5)
+	jogador.falhar_lanterna(1.2)
 	sons.susto()
 	_estatica_base = 0.0
+	_pulso_estatica(0.8)
+	await get_tree().create_timer(1.3).timeout
+	# O bote: num quadro ela está longe, no outro está colada no rosto.
+	var perto: Vector3 = jogador.global_position + (atras - jogador.global_position).normalized() * 1.2
+	perto.y = 0.0
+	mundo.vulto.aparecer(perto)
+	mundo.vulto.assustar(1.0)
+	sons.grito()
 	_pulso_estatica(1.0)
-	await get_tree().create_timer(1.4).timeout
+	_virar_para(perto + Vector3(0, 2.0, 0), 0.25)
+	await get_tree().create_timer(1.0).timeout
 	hud.preto_imediato(1.0)
 	hud.mostrar_jogo(false)
 	sons.silenciar_tudo()
@@ -384,6 +562,23 @@ func _cena_final() -> void:
 	for texto in Roteiro.EPILOGO:
 		await hud.cartela(texto, 5.0)
 	_fim()
+
+
+## Atalho de teste: pula o começo e põe o jogador na porta da cabana.
+func _iniciar_teste() -> void:
+	estado = Estado.JOGANDO
+	_tempo_estado = 0.0
+	hud.mostrar_titulo(false)
+	jogador.camera.make_current()
+	sons.comecar_ambiente()
+	hud.mostrar_jogo(true)
+	if _teste == "cabana":
+		jogador.global_position = mundo.pontos["porta_cabana"] + Vector3(1.5, 0, 0)
+		jogador.rotation.y = PI / 2.0
+		_mudar_etapa(4)
+		if piloto:
+			piloto.pular_para("porta_cabana")
+	registrar_evento("teste: " + _teste)
 
 
 func _fim() -> void:

@@ -1,7 +1,12 @@
 extends Node3D
 ## Personagem de poucos polígonos montado só com primitivas (caixas, cilindros,
-## cápsulas e esferas). Respira devagar e vira a cabeça para o jogador quando
-## ele chega perto. A frente do personagem é o eixo -Z, como no Godot.
+## cápsulas e esferas), com um esqueleto simples: quadril, joelhos, ombros,
+## cotovelos e pescoço são nós que giram em volta da própria articulação.
+## Respira devagar e vira a cabeça para o jogador quando ele chega perto.
+## A frente do personagem é o eixo -Z, como no Godot.
+##
+## Opções de montar(): roupa, pele, cabelo, calca, sentado, dormindo, avental,
+## coque, chapeu, distintivo, bigode, barba, fase.
 
 var alvo_olhar: Node3D
 var cabeca: Node3D
@@ -20,108 +25,145 @@ func montar(cfg: Dictionary) -> void:
 	_dormindo = cfg.get("dormindo", false)
 	_fase = cfg.get("fase", 0.0)
 
-	var m_roupa := _mat(roupa)
-	var m_pele := _mat(pele)
-	var m_cabelo := _mat(cabelo)
-	var m_calca := _mat(calca)
-	var m_escuro := _mat(Color(0.05, 0.04, 0.04))
+	var m_roupa := _mat(roupa, 0.95)
+	var m_roupa_escura := _mat(roupa.darkened(0.35), 0.95)
+	var m_pele := _mat(pele, 0.65)
+	var m_cabelo := _mat(cabelo, 0.8)
+	var m_calca := _mat(calca, 0.95)
+	var m_sapato := _mat(Color(0.07, 0.05, 0.04), 0.4)
+	var m_olho := _mat(Color(0.92, 0.9, 0.86), 0.3)
+	var m_iris := _mat(Color(0.12, 0.08, 0.05), 0.2)
+	var m_boca := _mat(pele.darkened(0.45).lerp(Color(0.5, 0.15, 0.15), 0.3), 0.6)
+	var m_cinto := _mat(Color(0.1, 0.07, 0.05), 0.5)
 
-	var quadril := 0.92
-	if sentado:
-		quadril = 0.62
-		for lado in [-1.0, 1.0]:
-			_caixa(self, Vector3(0.11 * lado, 0.6, -0.2), Vector3(0.16, 0.16, 0.46), m_calca)
-			_caixa(self, Vector3(0.11 * lado, 0.3, -0.42), Vector3(0.15, 0.6, 0.16), m_calca)
-			_caixa(self, Vector3(0.11 * lado, 0.03, -0.47), Vector3(0.14, 0.07, 0.26), m_escuro)
-	else:
-		for lado in [-1.0, 1.0]:
-			_caixa(self, Vector3(0.11 * lado, 0.46, 0.0), Vector3(0.16, 0.9, 0.18), m_calca)
-			_caixa(self, Vector3(0.11 * lado, 0.04, -0.05), Vector3(0.15, 0.08, 0.28), m_escuro)
+	var quadril := 0.62 if sentado else 0.92
 
-	# Tronco com braços e cabeça; é um nó próprio para poder inclinar e respirar.
-	_tronco = Node3D.new()
-	_tronco.position = Vector3(0, quadril, 0)
-	add_child(_tronco)
-	var corpo := CylinderMesh.new()
-	corpo.top_radius = 0.2
-	corpo.bottom_radius = 0.17
-	corpo.height = 0.62
-	corpo.radial_segments = 8
-	corpo.rings = 1
-	_malha(_tronco, corpo, Vector3(0, 0.31, 0), m_roupa, Vector3(1.0, 1.0, 0.72))
+	# Pernas: coxa e canela em cápsulas, joelho articulado e sapato.
+	_esfera(self, Vector3(0, quadril - 0.02, 0.0), 0.16, m_calca).scale = Vector3(1.05, 0.62, 0.75)
+	for lado in [-1.0, 1.0]:
+		var coxa := _no(self, Vector3(0.09 * lado, quadril - 0.04, 0.0))
+		_malha(coxa, _capsula(0.078, 0.46), Vector3(0, -0.21, 0), m_calca)
+		var joelho := _no(coxa, Vector3(0, -0.43, 0))
+		_malha(joelho, _capsula(0.062, 0.44), Vector3(0, -0.2, 0), m_calca)
+		var tornozelo := _no(joelho, Vector3(0, -0.42, 0))
+		_caixa(tornozelo, Vector3(0, -0.035, -0.05), Vector3(0.095, 0.07, 0.25), m_sapato)
+		_esfera(tornozelo, Vector3(0, -0.04, -0.16), 0.05, m_sapato).scale = Vector3(1.0, 0.7, 1.0)
+		if sentado:
+			coxa.rotation.x = 1.5
+			joelho.rotation.x = -1.5
+
+	# Tronco: barriga, peito arredondado e ombros; é um nó próprio para poder
+	# inclinar e respirar.
+	_tronco = _no(self, Vector3(0, quadril, 0))
+	var barriga := CylinderMesh.new()
+	barriga.top_radius = 0.165
+	barriga.bottom_radius = 0.16
+	barriga.height = 0.3
+	barriga.radial_segments = 10
+	barriga.rings = 1
+	_malha(_tronco, barriga, Vector3(0, 0.15, 0), m_roupa).scale = Vector3(1.0, 1.0, 0.72)
+	var peito := CylinderMesh.new()
+	peito.top_radius = 0.2
+	peito.bottom_radius = 0.165
+	peito.height = 0.26
+	peito.radial_segments = 10
+	peito.rings = 1
+	_malha(_tronco, peito, Vector3(0, 0.42, 0), m_roupa).scale = Vector3(1.0, 1.0, 0.68)
+	_esfera(_tronco, Vector3(0, 0.55, 0), 0.2, m_roupa).scale = Vector3(1.0, 0.35, 0.68)
+	for lado in [-1.0, 1.0]:
+		_esfera(_tronco, Vector3(0.2 * lado, 0.52, 0), 0.075, m_roupa)
+	# Cinto (só sem avental) e botões da camisa.
+	if not cfg.get("avental", false):
+		var cinto := CylinderMesh.new()
+		cinto.top_radius = 0.165
+		cinto.bottom_radius = 0.165
+		cinto.height = 0.045
+		cinto.radial_segments = 10
+		_malha(_tronco, cinto, Vector3(0, 0.02, 0), m_cinto).scale = Vector3(1.02, 1.0, 0.75)
+		_caixa(_tronco, Vector3(0, 0.02, -0.125), Vector3(0.05, 0.04, 0.012), _mat(Color(0.6, 0.55, 0.4), 0.3, 0.7))
+		for k in 4:
+			_esfera(_tronco, Vector3(0, 0.12 + k * 0.12, -0.12 - k * 0.006), 0.011, m_roupa_escura)
+	# Gola da camisa em V.
+	for lado in [-1.0, 1.0]:
+		var gola := _caixa(_tronco, Vector3(0.045 * lado, 0.58, -0.1), Vector3(0.07, 0.1, 0.02), m_roupa_escura)
+		gola.rotation = Vector3(0.25, 0.0, 0.55 * lado)
 	if cfg.get("avental", false):
-		_caixa(_tronco, Vector3(0, 0.12, -0.13), Vector3(0.3, 0.5, 0.02), _mat(Color(0.85, 0.83, 0.78)))
+		var m_avental := _mat(Color(0.86, 0.84, 0.79), 0.9)
+		_caixa(_tronco, Vector3(0, 0.1, -0.128), Vector3(0.3, 0.4, 0.015), m_avental)
+		_caixa(_tronco, Vector3(0, 0.38, -0.13), Vector3(0.2, 0.2, 0.015), m_avental)
+		_caixa(_tronco, Vector3(0, 0.12, -0.137), Vector3(0.16, 0.1, 0.01), _mat(Color(0.75, 0.73, 0.68), 0.9))
+		for lado in [-1.0, 1.0]:
+			var alca := _caixa(_tronco, Vector3(0.075 * lado, 0.53, -0.09), Vector3(0.025, 0.14, 0.012), m_avental)
+			alca.rotation = Vector3(0.5, 0.0, 0.3 * lado)
 	if cfg.get("distintivo", false):
-		var m_ouro := _mat(Color(0.9, 0.75, 0.3))
+		var m_ouro := _mat(Color(0.9, 0.75, 0.3), 0.3, 0.8)
 		m_ouro.emission_enabled = true
-		m_ouro.emission = Color(0.4, 0.3, 0.1)
-		_caixa(_tronco, Vector3(-0.1, 0.45, -0.15), Vector3(0.06, 0.07, 0.02), m_ouro)
+		m_ouro.emission = Color(0.35, 0.25, 0.08)
+		for r in [0.0, PI / 3.0, -PI / 3.0]:
+			var ponta := _caixa(_tronco, Vector3(-0.1, 0.44, -0.135), Vector3(0.018, 0.075, 0.012), m_ouro)
+			ponta.rotation.z = r
+		# Paletó: lapelas escuras dos dois lados.
+		for lado in [-1.0, 1.0]:
+			var lapela := _caixa(_tronco, Vector3(0.08 * lado, 0.44, -0.128), Vector3(0.05, 0.24, 0.012), m_roupa_escura)
+			lapela.rotation.z = 0.35 * lado
 
+	# Braços com ombro e cotovelo: cada articulação gira em volta da própria
+	# ponta. Girar em +X leva a mão para a frente (o -Z do personagem).
 	for lado in [-1.0, 1.0]:
-		var braco := CapsuleMesh.new()
-		braco.radius = 0.06
-		braco.height = 0.58
-		braco.radial_segments = 6
-		braco.rings = 2
-		var no_braco := _malha(_tronco, braco, Vector3(0.25 * lado, 0.3, 0.0), m_roupa)
-		no_braco.rotation.z = 0.12 * lado
-		if sentado and not _dormindo:
-			no_braco.rotation.x = -0.9
-			no_braco.position.z = -0.14
-		var mao := SphereMesh.new()
-		mao.radius = 0.05
-		mao.height = 0.1
-		mao.radial_segments = 6
-		mao.rings = 3
-		var no_mao := _malha(no_braco, mao, Vector3(0, -0.31, 0), m_pele)
-		no_mao.name = "Mao"
+		var ombro := _no(_tronco, Vector3(0.22 * lado, 0.52, 0.0))
+		var cotovelo := _no(ombro, Vector3(0, -0.29, 0))
+		var pulso := _no(cotovelo, Vector3(0, -0.27, 0))
+		_malha(ombro, _capsula(0.057, 0.33), Vector3(0, -0.14, 0), m_roupa)
+		_malha(cotovelo, _capsula(0.05, 0.3), Vector3(0, -0.13, 0), m_roupa)
+		_malha(cotovelo, _cilindro_malha(0.052, 0.052, 0.04), Vector3(0, -0.245, 0), m_roupa_escura)
+		var mao := _caixa(pulso, Vector3(0, -0.045, 0), Vector3(0.065, 0.085, 0.03), m_pele)
+		mao.name = "Mao"
+		_caixa(pulso, Vector3(0, -0.105, -0.008), Vector3(0.06, 0.05, 0.026), m_pele).rotation.x = 0.35
+		_caixa(pulso, Vector3(-0.035 * lado, -0.04, -0.012), Vector3(0.02, 0.06, 0.02), m_pele).rotation.z = 0.4 * lado
+		if _dormindo:
+			# Braços cruzados em cima da mesa, servindo de travesseiro.
+			ombro.rotation.x = 2.75
+			cotovelo.rotation.z = -1.5 * lado
+		elif sentado:
+			# Cotovelos junto do corpo e antebraços apoiados no balcão.
+			ombro.rotation = Vector3(0.5, 0.0, 0.06 * lado)
+			cotovelo.rotation.x = 1.05
+		else:
+			ombro.rotation.z = 0.1 * lado
+			cotovelo.rotation.x = 0.18
 
-	var pescoco := CylinderMesh.new()
-	pescoco.top_radius = 0.05
-	pescoco.bottom_radius = 0.06
-	pescoco.height = 0.1
-	pescoco.radial_segments = 6
-	_malha(_tronco, pescoco, Vector3(0, 0.66, 0), m_pele)
+	_malha(_tronco, _cilindro_malha(0.048, 0.055, 0.12), Vector3(0, 0.65, 0), m_pele)
 
-	cabeca = Node3D.new()
-	cabeca.position = Vector3(0, 0.83, 0)
-	_tronco.add_child(cabeca)
-	var esfera := SphereMesh.new()
-	esfera.radius = 0.12
-	esfera.height = 0.27
-	esfera.radial_segments = 8
-	esfera.rings = 5
-	_malha(cabeca, esfera, Vector3.ZERO, m_pele)
-	var topo := SphereMesh.new()
-	topo.radius = 0.13
-	topo.height = 0.22
-	topo.radial_segments = 8
-	topo.rings = 4
-	_malha(cabeca, topo, Vector3(0, 0.05, 0.025), m_cabelo)
+	# Cabeça: crânio, queixo, nariz, orelhas, olhos com íris, sobrancelhas e boca.
+	cabeca = _no(_tronco, Vector3(0, 0.69, 0))
+	_esfera(cabeca, Vector3(0, 0.12, 0), 0.115, m_pele).scale = Vector3(0.92, 1.05, 1.0)
+	_esfera(cabeca, Vector3(0, 0.045, -0.03), 0.078, m_pele).scale = Vector3(1.0, 0.8, 0.95)
+	var nariz := _caixa(cabeca, Vector3(0, 0.1, -0.113), Vector3(0.026, 0.048, 0.03), m_pele)
+	nariz.rotation.x = -0.3
+	for lado in [-1.0, 1.0]:
+		_esfera(cabeca, Vector3(0.107 * lado, 0.11, 0.005), 0.026, m_pele).scale = Vector3(0.45, 1.0, 0.75)
+		_esfera(cabeca, Vector3(0.041 * lado, 0.13, -0.096), 0.017, m_olho).scale = Vector3(1.15, 0.75, 0.6)
+		_esfera(cabeca, Vector3(0.041 * lado, 0.13, -0.106), 0.009, m_iris)
+		var sobrancelha := _caixa(cabeca, Vector3(0.043 * lado, 0.157, -0.104), Vector3(0.042, 0.011, 0.012), m_cabelo)
+		sobrancelha.rotation.z = -0.12 * lado
+	_caixa(cabeca, Vector3(0, 0.052, -0.103), Vector3(0.046, 0.01, 0.012), m_boca)
+	if cfg.get("bigode", false):
+		_caixa(cabeca, Vector3(0, 0.072, -0.11), Vector3(0.07, 0.018, 0.014), m_cabelo)
+	if cfg.get("barba", false):
+		_esfera(cabeca, Vector3(0, 0.035, -0.035), 0.083, m_cabelo).scale = Vector3(1.02, 0.7, 0.95)
+		_caixa(cabeca, Vector3(0, 0.052, -0.114), Vector3(0.04, 0.01, 0.01), m_boca)
+	# Cabelo: uma calota que cobre o alto, a nuca e os lados.
+	_esfera(cabeca, Vector3(0, 0.155, 0.012), 0.123, m_cabelo).scale = Vector3(0.98, 0.78, 1.02)
+	_esfera(cabeca, Vector3(0, 0.1, 0.045), 0.105, m_cabelo).scale = Vector3(0.95, 0.85, 0.75)
 	if cfg.get("coque", false):
-		var coque := SphereMesh.new()
-		coque.radius = 0.07
-		coque.height = 0.14
-		coque.radial_segments = 6
-		coque.rings = 3
-		_malha(cabeca, coque, Vector3(0, 0.1, 0.13), m_cabelo)
-	for lado in [-1.0, 1.0]:
-		_caixa(cabeca, Vector3(0.042 * lado, 0.01, -0.112), Vector3(0.03, 0.018, 0.01), m_escuro)
-	_caixa(cabeca, Vector3(0, -0.03, -0.12), Vector3(0.025, 0.04, 0.03), m_pele)
+		_esfera(cabeca, Vector3(0, 0.21, 0.09), 0.065, m_cabelo)
+		for lado in [-1.0, 1.0]:
+			_esfera(cabeca, Vector3(0.085 * lado, 0.12, -0.02), 0.05, m_cabelo).scale = Vector3(0.6, 1.2, 0.9)
 	if cfg.get("chapeu", false):
-		var m_chapeu := _mat(Color(0.25, 0.18, 0.11))
-		var aba := CylinderMesh.new()
-		aba.top_radius = 0.22
-		aba.bottom_radius = 0.22
-		aba.height = 0.02
-		aba.radial_segments = 10
-		_malha(cabeca, aba, Vector3(0, 0.1, 0), m_chapeu)
-		var copa := CylinderMesh.new()
-		copa.top_radius = 0.1
-		copa.bottom_radius = 0.13
-		copa.height = 0.12
-		copa.radial_segments = 8
-		_malha(cabeca, copa, Vector3(0, 0.17, 0), m_chapeu)
+		var m_chapeu := _mat(Color(0.25, 0.18, 0.11), 0.85)
+		_malha(cabeca, _cilindro_malha(0.2, 0.21, 0.016), Vector3(0, 0.215, 0.0), m_chapeu)
+		_malha(cabeca, _cilindro_malha(0.1, 0.125, 0.13), Vector3(0, 0.285, 0.0), m_chapeu)
+		_malha(cabeca, _cilindro_malha(0.127, 0.127, 0.03), Vector3(0, 0.24, 0.0), _mat(Color(0.08, 0.06, 0.05), 0.8))
 
 	if _dormindo:
 		# Debruçado sobre a mesa: o tronco gira em torno do eixo X.
@@ -145,12 +187,43 @@ func _process(delta: float) -> void:
 	cabeca.rotation.y = lerp_angle(cabeca.rotation.y, desejado, minf(delta * 3.0, 1.0))
 
 
-func _mat(cor: Color) -> StandardMaterial3D:
+## Material com luz por pixel e uma borda clara (rim), para o personagem se
+## destacar do fundo escuro.
+func _mat(cor: Color, rugosidade := 0.9, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = cor
-	m.roughness = 1.0
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	m.roughness = rugosidade
+	m.metallic = metal
+	m.rim_enabled = true
+	m.rim = 0.25
+	m.rim_tint = 0.6
 	return m
+
+
+func _no(pai: Node3D, pos: Vector3) -> Node3D:
+	var no := Node3D.new()
+	no.position = pos
+	pai.add_child(no)
+	return no
+
+
+func _capsula(raio: float, altura: float) -> CapsuleMesh:
+	var c := CapsuleMesh.new()
+	c.radius = raio
+	c.height = maxf(altura, raio * 2.0)
+	c.radial_segments = 8
+	c.rings = 3
+	return c
+
+
+func _cilindro_malha(r_topo: float, r_base: float, altura: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = r_topo
+	c.bottom_radius = r_base
+	c.height = altura
+	c.radial_segments = 10
+	c.rings = 1
+	return c
 
 
 func _malha(pai: Node3D, malha: Mesh, pos: Vector3, mat: Material, escala := Vector3.ONE) -> MeshInstance3D:
@@ -167,3 +240,12 @@ func _caixa(pai: Node3D, pos: Vector3, tamanho: Vector3, mat: Material) -> MeshI
 	var caixa := BoxMesh.new()
 	caixa.size = tamanho
 	return _malha(pai, caixa, pos, mat)
+
+
+func _esfera(pai: Node3D, pos: Vector3, raio: float, mat: Material) -> MeshInstance3D:
+	var e := SphereMesh.new()
+	e.radius = raio
+	e.height = raio * 2.0
+	e.radial_segments = 12
+	e.rings = 7
+	return _malha(pai, e, pos, mat)

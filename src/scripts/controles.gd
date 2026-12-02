@@ -13,6 +13,8 @@ static func configurar() -> void:
 	_acao("olhar_cima", [KEY_UP], [], [[JOY_AXIS_RIGHT_Y, -1.0]])
 	_acao("olhar_baixo", [KEY_DOWN], [], [[JOY_AXIS_RIGHT_Y, 1.0]])
 	_acao("interagir", [KEY_E, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER], [JOY_BUTTON_A], [], [MOUSE_BUTTON_LEFT])
+	_acao("atirar", [KEY_CTRL], [JOY_BUTTON_RIGHT_SHOULDER], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], [MOUSE_BUTTON_LEFT])
+	_acao("recarregar", [KEY_R], [JOY_BUTTON_X])
 	_acao("lanterna", [KEY_F], [JOY_BUTTON_Y])
 	_acao("pausar", [KEY_ESCAPE, KEY_P], [JOY_BUTTON_START])
 	_acao("tela_cheia", [KEY_F11])

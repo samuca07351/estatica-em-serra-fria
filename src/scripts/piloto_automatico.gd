@@ -53,12 +53,20 @@ const PASSOS := [
 	["ir", Vector3(-6.0, 0, -98.0)],
 	["ir", Vector3(-12.0, 0, -108.0)],
 	["ir", Vector3(-16.5, 0, -115.0)],
-	["ir", Vector3(-17.6, 0, -120.0)],
-	["ir", Vector3(-20.6, 0, -120.0)],
-	["ir", Vector3(-22.4, 0, -120.8)],
+	["ir", Vector3(-17.4, 0, -120.0)],
+	["interagir", "porta_cabana"],
+	["ir", Vector3(100.0, 0, -105.0)],
+	["ir", Vector3(100.0, 0, -109.2)],
+	["ir", Vector3(102.8, 0, -112.4)],
+	["ir", Vector3(104.5, 0, -112.9)],
+	["ir", Vector3(104.5, 0, -115.6)],
 	["interagir", "fotos"],
+	["ir", Vector3(104.5, 0, -112.9)],
+	["ir", Vector3(100.0, 0, -113.4)],
 	["interagir", "radio_cabana"],
 	["interagir", "gravador"],
+	["interagir", "revolver"],
+	["combater"],
 ]
 
 var _i := 0
@@ -71,11 +79,16 @@ var _tempo_titulo := 0.0
 var _tempo_fim := 0.0
 var _tempo_total := 0.0
 var _tocadas: Array = []
+var _ultima_vista := Vector3.ZERO
+var _reacao := 0.0
+var _desvio := Vector3.ZERO
+var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = -10
+	_rng.seed = 42
 
 
 func _process(delta: float) -> void:
@@ -140,6 +153,45 @@ func _jogar(delta: float) -> void:
 				_espera = 0.1
 		"interagir":
 			_interagir(passo[1], delta)
+		"combater":
+			_combater()
+
+
+## Usado pelo atalho de teste: começa no passo de andar que vem antes do
+## passo que interage com "id".
+func pular_para(id: String) -> void:
+	for i in PASSOS.size():
+		if PASSOS[i][0] == "interagir" and PASSOS[i][1] == id:
+			_i = maxi(0, i - 1)
+			return
+
+
+## Na luta: mira no peito do Elias e atira quando a mira está em cima dele.
+func _combater() -> void:
+	if not principal.combate:
+		_soltar_movimento()
+		if principal.etapa > 8:
+			_proximo()
+		return
+	var elias: Node3D = principal.mundo.elias
+	if not elias.ativo():
+		_soltar_movimento()
+		return
+	# Como uma pessoa: demora um pouco para reagir quando ele some e aparece
+	# em outro canto, e às vezes atira um pouco ao lado.
+	var agora: Vector3 = elias.global_position
+	if agora.distance_to(_ultima_vista) > 1.5:
+		_reacao = _rng.randf_range(0.8, 1.4)
+		_desvio = Vector3(_rng.randf_range(-0.7, 0.7), _rng.randf_range(0.2, 0.6), 0.0) if _rng.randf() < 0.45 else Vector3.ZERO
+	_ultima_vista = agora
+	if _reacao > 0.0:
+		_reacao -= get_process_delta_time()
+		_soltar_movimento()
+		return
+	var mirou := _mirar(elias.ponto_mira() + _desvio)
+	if mirou and principal.arma.pode_atirar():
+		_tocar("atirar")
+		_desvio = Vector3.ZERO
 
 
 func _proximo() -> void:

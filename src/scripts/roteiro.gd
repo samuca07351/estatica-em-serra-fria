@@ -11,9 +11,10 @@ const PROLOGO := [
 ]
 
 const EPILOGO := [
-	"Às 6h12, a Rádio Serra FM voltou ao ar sozinha.",
-	"Não havia ninguém no prédio.\nO transmissor estava desligado da tomada.",
+	"Às 6h12, a Rádio Serra FM voltou ao ar sozinha.\nO transmissor estava desligado da tomada.",
+	"Os vizinhos do lago ouviram seis tiros às 3h33.\nNa cabana, a polícia não achou ninguém.\nSó cortinas vermelhas que ninguém sabe quem pendurou.",
 	"Quem ouviu o programa da madrugada jura\nque eram duas vozes. Uma delas era a da Lúcia.",
+	"A outra era a sua.",
 	"Na placa da entrada da cidade,\nalguém riscou mais um número.",
 ]
 
@@ -22,15 +23,20 @@ const OBJETIVOS := {
 	2: "Vá até a Rádio Serra FM, na rua da antena de luz vermelha.",
 	3: "Procure a fita da Lúcia na ponte do rio.",
 	4: "Siga a trilha depois da ponte até a cabana do lago.",
-	5: "Ouça a fita no gravador da cabana.",
+	5: "Entre na cabana do lago.",
+	6: "Ouça a fita no gravador.",
+	7: "Pegue o revólver em cima da mesa.",
+	8: "Atire no homem que ri.",
 }
 
+## Capítulo que começa em cada etapa.
 const CAPITULOS := {
 	1: ["I", "A chegada"],
 	2: ["II", "O sinal"],
 	3: ["III", "A ponte"],
 	4: ["IV", "A floresta"],
 	5: ["V", "A cabana"],
+	7: ["VI", "O homem que ri"],
 }
 
 const FALAS := {
@@ -108,25 +114,51 @@ const FALAS := {
 		["Você", "Uma fita cassete encostada na grade da ponte. Melhor não mexer antes de falar com alguém."],
 	],
 	"depois_vulto_ponte": [
-		["Você", "Tinha alguém ali. Do outro lado do rio, entre as árvores. E agora não tem mais."],
+		["Você", "Tinha uma coisa ali. Do outro lado do rio. Alta demais. E a cabeça... estava pendurada de ponta-cabeça."],
 		["Você", "A trilha da cabana começa logo depois da ponte."],
 	],
 	"fotos": [
-		["Você", "Fotos da antena da rádio, tiradas daqui da cabana. Em todas tem um vulto no canto."],
-		["Você", "Em cada foto, ele está um pouco mais perto."],
+		["Você", "Fotos da antena da rádio, tiradas da beira do lago. Em todas tem um vulto no canto."],
+		["Você", "Em cada foto, ele está um pouco mais perto. Na última, ele está com a boca aberta. Na barriga."],
 	],
 	"radio_cabana": [
 		["Você", "Um rádio velho, sem pilha e sem tomada. Mesmo assim, ele chia."],
 	],
 	"gravador_vazio": [
-		["Você", "Um gravador de fita, vazio. A tampa está aberta, esperando alguma coisa."],
+		["Você", "O gravador não faz mais barulho nenhum."],
+	],
+	"porta_cedo": [
+		["Você", "A porta da cabana está fechada. Por baixo dela sai uma luz vermelha."],
+	],
+	"quarto_chegada": [
+		["Você", "Isso não é a cabana. Por fora ela tem dois cômodos. Aqui dentro não acaba nunca."],
+		["Você", "Tem uma música tocando de trás para frente. É a mesma da jukebox do café."],
+		["Você", "E lá no fundo, em cima da mesa... o gravador da Lúcia."],
 	],
 	"fita_gravador": [
-		["Lúcia (fita)", "Se você está ouvindo isso, você achou a cabana. Desculpa ter trazido você até aqui."],
+		["Lúcia (fita)", "Se você está ouvindo isso, você achou a cabana. Ou o que ela vira de madrugada."],
 		["Lúcia (fita)", "O sinal não vem da floresta. Vem da antena. Toda vez que a rádio entra no ar às 3h33, ela abre uma porta. E alguma coisa atravessa."],
+		["Lúcia (fita)", "O seu Elias, o dono desta cabana, atravessou em 1987. Ele mora aqui dentro desde então. E ele ri o tempo todo."],
 		["Lúcia (fita)", "Eu desliguei o transmissor para fechar a porta. Mas eu estava do lado errado quando ela fechou."],
+		["Lúcia (fita)", "Se você ouvir ele rindo, não deixa ele chegar perto. Ele..."],
+		["", "A fita para. Alguém riu, bem perto do seu ouvido."],
+	],
+	"revolver": [
+		["", "Um revólver calibre 38, carregado. Embaixo dele, um bilhete com a letra do delegado: \"PARA QUANDO ELE RIR. A.\""],
+		["Elias", "Três e trinta e três! Três e trinta e três! Hora de brincar!"],
+		["Elias", "A menina fechou a porta. Aí você veio e abriu de novo. Que bonzinho."],
+		["Elias", "Agora eu posso sair. Mas primeiro eu quero o seu rosto. O meu já gastou."],
+		["Você", "Fica longe de mim."],
+	],
+	"depois_elias": [
+		["Você", "Ele sumiu. Virou chiado, igual ao rádio."],
+		["Você", "Acabou. Acho que acabou."],
+	],
+	"fita_final": [
+		["", "O gravador liga sozinho."],
 		["Lúcia (fita)", "Você ligou o transmissor de novo, não ligou?"],
-		["Lúcia (fita)", "Então ele já sabe que você está aqui. Não olha para a porta."],
+		["Lúcia (fita)", "Então o seu Elias não era o pior. Ele era só o que vinha na frente."],
+		["Lúcia (fita)", "A outra coisa já sabe que você está aqui. Não olha para trás."],
 	],
 	"limite": [
 		["Você", "Ainda não. Eu vim aqui para consertar a rádio."],
@@ -137,6 +169,6 @@ const CARTAZ_TITULO := "DESAPARECIDA"
 const CARTAZ_TEXTO := "LÚCIA PRADO, 17 anos.\n\nVista pela última vez na madrugada de 12 de outubro, saindo da Rádio Serra FM.\n\nUsava um casaco vermelho e levava um gravador de fita.\n\nQualquer informação, procure a Delegacia de Serra Fria."
 
 const NOTA_TITULO := "Caderno da Lúcia, 12 de outubro"
-const NOTA_TEXTO := "Toda madrugada, às 3h33, o transmissor capta uma coisa que não vem de nenhuma estação. Parece uma voz falando de trás para frente.\n\nGravei o som na beira do lago, na cabana do seu Elias, que está vazia desde 1987. Lá o chiado fica mais forte.\n\nTem um homem de casaco cinza parado entre as árvores sempre que eu gravo. Ele não tem rosto. Ele só fica olhando para a antena.\n\nSe eu sumir, ouçam a fita no gravador da cabana. Não levem a fita para a cidade."
+const NOTA_TEXTO := "Toda madrugada, às 3h33, o transmissor capta uma coisa que não vem de nenhuma estação. Parece uma voz falando de trás para frente.\n\nGravei o som na beira do lago, na cabana do seu Elias, que está vazia desde 1987. Lá o chiado fica mais forte.\n\nTem uma coisa parada entre as árvores sempre que eu gravo. Alta demais, magra demais, com a cabeça pendurada de lado. Tem uma luz acesa dentro do peito dela, igual ao mostrador do rádio. Ela só fica olhando para a antena.\n\nSe eu sumir, ouçam a fita no gravador da cabana. Não levem a fita para a cidade."
 
 const FICHA := "Estática em Serra Fria\nUm jogo de Samuel Batuira Ferreira Silva\nComputação Gráfica | PUC Minas | 2026"

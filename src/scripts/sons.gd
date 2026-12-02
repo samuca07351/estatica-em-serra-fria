@@ -30,7 +30,18 @@ func preparar() -> void:
 	_streams["estatica"] = _para_wav(_gerar_estatica(3.0), true)
 	_streams["voz"] = _para_wav(_gerar_voz(), true, TAXA_MUSICA)
 	_streams["rio"] = _para_wav(_gerar_rio(), true)
-	_streams["musica"] = _para_wav(_gerar_musica(), true, TAXA_MUSICA)
+	var musica := _gerar_musica()
+	_streams["musica"] = _para_wav(musica, true, TAXA_MUSICA)
+	# No quarto das cortinas, a mesma música da jukebox toca de trás para frente.
+	var invertida := musica.duplicate()
+	invertida.reverse()
+	_streams["musica_invertida"] = _para_wav(invertida, true, TAXA_MUSICA)
+	_streams["riso"] = _para_wav(_gerar_riso(), false, TAXA_MUSICA)
+	_streams["tiro"] = _para_wav(_gerar_tiro(), false)
+	_streams["recarga"] = _para_wav(_gerar_recarga(), false)
+	_streams["impacto"] = _para_wav(_gerar_impacto(), false)
+	_streams["grito"] = _para_wav(_gerar_grito(), false, TAXA_MUSICA)
+	_streams["estalo"] = _para_wav(_gerar_estalo(), false)
 	_streams["passo_terra"] = _para_wav(_gerar_passo(false), false)
 	_streams["passo_madeira"] = _para_wav(_gerar_passo(true), false)
 	_streams["letra"] = _para_wav(_gerar_letra(), false)
@@ -64,6 +75,7 @@ func ligar_3d(mundo: Node3D) -> void:
 		["som_rio", "rio", -2.0, 4.0, 30.0],
 		["som_radio", "estatica", -20.0, 1.5, 10.0],
 		["som_radio_cabana", "estatica", -14.0, 1.5, 14.0],
+		["som_quarto", "musica_invertida", -3.0, 3.0, 24.0],
 	]
 	for item in lista:
 		var p := AudioStreamPlayer3D.new()
@@ -71,6 +83,8 @@ func ligar_3d(mundo: Node3D) -> void:
 		p.volume_db = item[2]
 		p.unit_size = item[3]
 		p.max_distance = item[4]
+		if item[0] == "som_quarto":
+			p.pitch_scale = 0.78
 		p.position = mundo.pontos[item[0]]
 		mundo.add_child(p)
 		_tres_d[item[0]] = p
@@ -142,7 +156,33 @@ func letra(nome: String) -> void:
 		tom = 0.8
 	elif nome == "???":
 		tom = 0.6
+	elif nome == "Elias":
+		tom = 0.68
 	_efeito("letra", -24.0, tom * _rng.randf_range(0.95, 1.05))
+
+
+func stream(nome: String) -> AudioStream:
+	return _streams.get(nome)
+
+
+func tiro() -> void:
+	_efeito("tiro", 1.0, _rng.randf_range(0.94, 1.06))
+
+
+func recarga() -> void:
+	_efeito("recarga", -5.0)
+
+
+func impacto() -> void:
+	_efeito("impacto", -1.0, _rng.randf_range(0.9, 1.1))
+
+
+func grito() -> void:
+	_efeito("grito", 1.0)
+
+
+func estalo() -> void:
+	_efeito("estalo", -3.0, _rng.randf_range(0.85, 1.15))
 
 
 func clique() -> void:
@@ -423,6 +463,131 @@ func _gerar_pancada() -> PackedFloat32Array:
 		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * 0.05
 		a[i] = (sin(TAU * fase) + filtro * 0.8) * exp(-t * 1.6) * minf(t * 300.0, 1.0)
 	return _normalizar(a, 0.95)
+
+
+## Risada do Elias: sílabas "ha" com voz rouca (harmônicos filtrados pelas
+## formantes da vogal A), um sopro de ar no começo de cada sílaba e
+## distorção. Uma cópia uma oitava abaixo e duas vezes mais lenta é somada
+## por baixo: parecem duas vozes rindo juntas.
+func _gerar_riso() -> PackedFloat32Array:
+	var taxa := TAXA_MUSICA
+	var duracao := 1.5
+	var n := int(taxa * duracao)
+	var voz := PackedFloat32Array()
+	voz.resize(n)
+	var silabas := []
+	var t := 0.0
+	var k := 0
+	while t < duracao - 0.2:
+		silabas.append([t, _rng.randf_range(0.11, 0.15), 240.0 + 80.0 * sin(k * 1.9) + _rng.randf_range(-20.0, 20.0)])
+		t += _rng.randf_range(0.13, 0.2)
+		k += 1
+	var ganhos := PackedFloat32Array()
+	ganhos.resize(13)
+	var fase := 0.0
+	for s in silabas:
+		var i0 := int(s[0] * taxa)
+		var total := int(s[1] * taxa)
+		var f0: float = s[2]
+		for h in range(1, 13):
+			var fh := f0 * h
+			ganhos[h] = exp(-pow((fh - 780.0) / 200.0, 2.0)) + 0.7 * exp(-pow((fh - 1250.0) / 260.0, 2.0)) + 0.25 * exp(-pow((fh - 2600.0) / 400.0, 2.0)) + 0.03
+		for j in total:
+			var tt := float(j) / taxa
+			var envelope := minf(tt * 80.0, 1.0) * exp(-tt * 14.0)
+			fase += f0 * (1.0 - tt * 0.8) / taxa
+			var soma := 0.0
+			for h in range(1, 13):
+				soma += sin(TAU * fase * h) * ganhos[h]
+			var ar := _rng.randf_range(-1.0, 1.0) * exp(-tt * 60.0) * 0.8
+			if i0 + j < n:
+				voz[i0 + j] += soma * envelope * 0.25 + ar
+	for i in n:
+		voz[i] = tanh(voz[i] * 2.2)
+	var a := PackedFloat32Array()
+	a.resize(n * 2)
+	for i in n * 2:
+		a[i] = (voz[i] if i < n else 0.0) + voz[i >> 1] * 0.6
+	return _normalizar(a, 0.9)
+
+
+## Tiro de revólver: estalo seco, estrondo grave que cai de tom e uma cauda
+## de ruído grave (o eco do quarto). No fim, uma saturação suave.
+func _gerar_tiro() -> PackedFloat32Array:
+	var n := int(TAXA * 1.2)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var f1 := 0.0
+	var f2 := 0.0
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / TAXA
+		var r := _rng.randf_range(-1.0, 1.0)
+		f1 += (r - f1) * 0.35
+		f2 += (r - f2) * 0.04
+		fase += lerpf(110.0, 38.0, minf(t / 0.25, 1.0)) / TAXA
+		var valor := r * exp(-t * 70.0) * 1.2 + f1 * exp(-t * 18.0) + sin(TAU * fase) * exp(-t * 6.0) * 1.2 + f2 * exp(-t * 3.5) * 2.5
+		a[i] = tanh(valor * minf(t * 4000.0, 1.0) * 1.5)
+	return _normalizar(a, 0.98)
+
+
+func _gerar_recarga() -> PackedFloat32Array:
+	var n := int(TAXA * 1.6)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	for inicio in [0.05, 0.38, 0.52, 0.64, 0.76, 0.88, 1.0, 1.4]:
+		var i0 := int(inicio * TAXA)
+		for j in int(TAXA * 0.05):
+			var t := float(j) / TAXA
+			if i0 + j < n:
+				a[i0 + j] += _rng.randf_range(-1.0, 1.0) * exp(-t * 260.0) + sin(TAU * 2300.0 * t) * exp(-t * 180.0) * 0.6
+	return _normalizar(a, 0.7)
+
+
+func _gerar_impacto() -> PackedFloat32Array:
+	var n := int(TAXA * 0.4)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var filtro := 0.0
+	for i in n:
+		var t := float(i) / TAXA
+		filtro += (_rng.randf_range(-1.0, 1.0) - filtro) * 0.08
+		a[i] = sin(TAU * 70.0 * t) * exp(-t * 18.0) + filtro * 2.5 * exp(-t * 11.0)
+	return _normalizar(a, 0.9)
+
+
+## Grito da criatura: quatro serras desafinadas descendo de tom com vibrato,
+## mais chiado, tudo saturado.
+func _gerar_grito() -> PackedFloat32Array:
+	var taxa := TAXA_MUSICA
+	var n := int(taxa * 2.4)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	var fases := [0.0, 0.3, 0.6, 0.9]
+	var desvios := [1.0, 1.013, 0.987, 1.5]
+	for i in n:
+		var t := float(i) / taxa
+		var f := lerpf(1100.0, 260.0, minf(t / 2.0, 1.0)) * (1.0 + 0.06 * sin(TAU * 9.0 * t))
+		var soma := 0.0
+		for v in 4:
+			fases[v] = fmod(fases[v] + f * desvios[v] / taxa, 1.0)
+			soma += (fases[v] * 2.0 - 1.0) * 0.3
+		var envelope := minf(t * 30.0, 1.0) * clampf((2.4 - t) / 0.6, 0.0, 1.0)
+		a[i] = tanh((soma + _rng.randf_range(-0.3, 0.3)) * envelope * 2.0)
+	return _normalizar(a, 0.95)
+
+
+## Estalo de osso: três batidas secas com um toque agudo.
+func _gerar_estalo() -> PackedFloat32Array:
+	var n := int(TAXA * 0.16)
+	var a := PackedFloat32Array()
+	a.resize(n)
+	for inicio in [0.0, 0.035, 0.08]:
+		var i0 := int(inicio * TAXA)
+		for j in n - i0:
+			var t := float(j) / TAXA
+			a[i0 + j] += _rng.randf_range(-1.0, 1.0) * exp(-t * 320.0) + sin(TAU * 1800.0 * t) * exp(-t * 160.0) * 0.4
+	return _normalizar(a, 0.8)
 
 
 func _gerar_objetivo() -> PackedFloat32Array:
