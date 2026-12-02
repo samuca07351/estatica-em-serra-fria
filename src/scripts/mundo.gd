@@ -700,15 +700,15 @@ func _criar_cafe() -> void:
 
 	# Personagens.
 	var marta := Personagem.new()
-	marta.montar({"roupa": Color(0.55, 0.2, 0.25), "cabelo": Color(0.3, 0.3, 0.3), "avental": true, "coque": true, "pele": Color(0.72, 0.55, 0.43), "fase": 0.5})
-	marta.position = Vector3(-13.5, 0, 14.5)
+	marta.montar({"roupa": Color(0.55, 0.2, 0.25), "cabelo": Color(0.3, 0.3, 0.3), "avental": true, "coque": true, "pele": Color(0.72, 0.55, 0.43), "fase": 0.5, "acao": "limpar"})
+	marta.position = Vector3(-13.5, 0, 14.75)
 	marta.rotation.y = PI
 	add_child(marta)
 	personagens["marta"] = marta
 	_interativo("marta", Vector3(-13.4, 1.6, 14.7), "Falar com Dona Marta", 2.7)
 
 	var delegado := Personagem.new()
-	delegado.montar({"roupa": Color(0.3, 0.27, 0.2), "calca": Color(0.18, 0.16, 0.12), "sentado": true, "chapeu": true, "distintivo": true, "bigode": true, "cabelo": Color(0.1, 0.08, 0.06), "pele": Color(0.62, 0.45, 0.34), "fase": 1.3})
+	delegado.montar({"roupa": Color(0.3, 0.27, 0.2), "calca": Color(0.18, 0.16, 0.12), "sentado": true, "chapeu": true, "distintivo": true, "bigode": true, "cabelo": Color(0.1, 0.08, 0.06), "pele": Color(0.62, 0.45, 0.34), "fase": 1.3, "acao": "cafe"})
 	delegado.position = Vector3(-11.0, 0.16, 16.6)
 	add_child(delegado)
 	personagens["delegado"] = delegado

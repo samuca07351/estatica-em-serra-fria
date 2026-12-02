@@ -83,6 +83,8 @@ func _ready() -> void:
 	mundo.elias.configurar_som(sons.stream("riso"))
 	mundo.elias.agarrou.connect(_elias_agarrou)
 	mundo.elias.morreu.connect(_elias_morreu)
+	hud.fala_mostrada.connect(_ao_mostrar_fala)
+	hud.dialogo_terminou.connect(_ao_mostrar_fala.bind(""))
 	camera_titulo.make_current()
 	hud.mostrar_titulo(true)
 	hud.mostrar_jogo(false)
@@ -323,6 +325,14 @@ func _verificar_gatilhos() -> void:
 		_proxima_falha = _tempo + 18.0 + fmod(_tempo * 7.31, 14.0)
 		jogador.falhar_lanterna(1.2)
 		_pulso_estatica(0.2)
+
+
+## Quem está falando mexe a boca e gesticula; os outros ficam quietos.
+func _ao_mostrar_fala(nome: String) -> void:
+	var quem := {"Dona Marta": "marta", "Delegado Aurélio": "delegado", "Seu Joaquim": "joaquim"}
+	for chave in mundo.personagens:
+		mundo.personagens[chave].falando = quem.get(nome, "") == chave
+	mundo.elias.falando = nome == "Elias"
 
 
 func _ao_dar_passo() -> void:

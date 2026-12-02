@@ -6,6 +6,7 @@ extends CanvasLayer
 
 signal dialogo_terminou
 signal nota_fechada
+signal fala_mostrada(nome: String)
 
 const Sintonia := preload("res://scripts/sintonia.gd")
 const LETRAS_POR_SEGUNDO := 42.0
@@ -353,6 +354,7 @@ func _mostrar_fala() -> void:
 		_fala.add_theme_color_override("font_color", Color(0.93, 0.92, 0.88))
 	_letras = 0.0
 	_fala.visible_characters = 0
+	fala_mostrada.emit(nome)
 
 
 func nota(titulo: String, texto: String) -> void:

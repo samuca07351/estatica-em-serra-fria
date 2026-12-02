@@ -10,10 +10,22 @@ extends Node3D
 
 var alvo_olhar: Node3D
 var cabeca: Node3D
+## Verdadeiro enquanto a fala dele está na caixa de diálogo: mexe a boca,
+## balança a cabeça e gesticula.
+var falando := false
 var _tronco: Node3D
 var _tempo := 0.0
 var _fase := 0.0
 var _dormindo := false
+var _acao := ""
+var _ombros: Array = []
+var _cotovelos: Array = []
+var _base_ombros: Array = []
+var _base_cotovelos: Array = []
+var _olhos: Array = []
+var _boca: Node3D
+var _proximo_piscar := 2.0
+var _piscando := 0.0
 
 
 func montar(cfg: Dictionary) -> void:
@@ -24,6 +36,8 @@ func montar(cfg: Dictionary) -> void:
 	var sentado: bool = cfg.get("sentado", false)
 	_dormindo = cfg.get("dormindo", false)
 	_fase = cfg.get("fase", 0.0)
+	_acao = cfg.get("acao", "")
+	_proximo_piscar = 1.0 + _fase
 
 	var m_roupa := _mat(roupa, 0.95)
 	var m_roupa_escura := _mat(roupa.darkened(0.35), 0.95)
@@ -131,6 +145,15 @@ func montar(cfg: Dictionary) -> void:
 		else:
 			ombro.rotation.z = 0.1 * lado
 			cotovelo.rotation.x = 0.18
+		# Objeto na mão direita: o pano da Dona Marta ou a xícara do delegado.
+		if lado > 0.0 and _acao == "limpar":
+			_caixa(pulso, Vector3(0, -0.11, -0.02), Vector3(0.12, 0.025, 0.1), _mat(Color(0.85, 0.85, 0.8), 0.95))
+		elif lado > 0.0 and _acao == "cafe":
+			_malha(pulso, _cilindro_malha(0.035, 0.03, 0.07), Vector3(0, -0.09, -0.04), _mat(Color(0.88, 0.86, 0.82), 0.4))
+		_ombros.append(ombro)
+		_cotovelos.append(cotovelo)
+		_base_ombros.append(ombro.rotation)
+		_base_cotovelos.append(cotovelo.rotation)
 
 	_malha(_tronco, _cilindro_malha(0.048, 0.055, 0.12), Vector3(0, 0.65, 0), m_pele)
 
@@ -142,11 +165,15 @@ func montar(cfg: Dictionary) -> void:
 	nariz.rotation.x = -0.3
 	for lado in [-1.0, 1.0]:
 		_esfera(cabeca, Vector3(0.107 * lado, 0.11, 0.005), 0.026, m_pele).scale = Vector3(0.45, 1.0, 0.75)
-		_esfera(cabeca, Vector3(0.041 * lado, 0.13, -0.096), 0.017, m_olho).scale = Vector3(1.15, 0.75, 0.6)
-		_esfera(cabeca, Vector3(0.041 * lado, 0.13, -0.106), 0.009, m_iris)
+		# O olho é um nó (globo e íris juntos) para poder piscar achatando em Y.
+		var olho := _no(cabeca, Vector3(0.041 * lado, 0.13, -0.096))
+		_esfera(olho, Vector3.ZERO, 0.017, m_olho).scale = Vector3(1.15, 0.75, 0.6)
+		_esfera(olho, Vector3(0, 0, -0.01), 0.009, m_iris)
+		_olhos.append(olho)
 		var sobrancelha := _caixa(cabeca, Vector3(0.043 * lado, 0.157, -0.104), Vector3(0.042, 0.011, 0.012), m_cabelo)
 		sobrancelha.rotation.z = -0.12 * lado
-	_caixa(cabeca, Vector3(0, 0.052, -0.103), Vector3(0.046, 0.01, 0.012), m_boca)
+	_boca = _no(cabeca, Vector3(0, 0.052, -0.103))
+	_caixa(_boca, Vector3.ZERO, Vector3(0.046, 0.01, 0.012), m_boca)
 	if cfg.get("bigode", false):
 		_caixa(cabeca, Vector3(0, 0.072, -0.11), Vector3(0.07, 0.018, 0.014), m_cabelo)
 	if cfg.get("barba", false):
@@ -175,9 +202,51 @@ func _process(delta: float) -> void:
 	if _tronco == null:
 		return
 	_tempo += delta
-	var ritmo := 0.9 if _dormindo else 1.6
-	_tronco.scale.y = 1.0 + sin(_tempo * ritmo + _fase) * 0.015
-	if _dormindo or alvo_olhar == null:
+	var t := _tempo + _fase
+	var k := minf(delta * 6.0, 1.0)
+	if _dormindo:
+		# Respiração funda de quem dorme, e um tremor de vez em quando.
+		_tronco.scale.y = 1.0 + sin(t * 0.9) * 0.03
+		cabeca.rotation.z = sin(t * 0.45) * 0.04 + (0.06 * sin(t * 30.0) if fmod(t, 9.0) < 0.4 else 0.0)
+		return
+	_tronco.scale.y = 1.0 + sin(t * 1.6) * 0.015
+
+	# Piscar: os olhos achatam por um instante a cada poucos segundos.
+	_proximo_piscar -= delta
+	if _proximo_piscar <= 0.0:
+		_proximo_piscar = 2.2 + fmod(t * 3.7, 3.0)
+		_piscando = 0.13
+	_piscando -= delta
+	for olho in _olhos:
+		olho.scale.y = 0.12 if _piscando > 0.0 else 1.0
+
+	# Boca e cabeça: enquanto fala, a boca abre e fecha e a cabeça acompanha.
+	_boca.scale.y = (1.0 + 3.0 * absf(sin(t * 11.0)) * absf(sin(t * 2.3))) if falando else 1.0
+	var aceno := sin(t * 4.5) * 0.06 if falando else 0.0
+	cabeca.rotation.x = lerpf(cabeca.rotation.x, aceno, k)
+
+	# Braço direito: gesticula ao falar; fora disso, a ação de cada um.
+	var ombro_d: Node3D = _ombros[1]
+	var cotovelo_d: Node3D = _cotovelos[1]
+	var alvo_ombro: Vector3 = _base_ombros[1]
+	var alvo_cotovelo: Vector3 = _base_cotovelos[1]
+	if falando:
+		alvo_ombro += Vector3(0.35 + 0.15 * sin(t * 3.0), 0.0, 0.1)
+		alvo_cotovelo += Vector3(0.5 + 0.3 * sin(t * 4.3), 0.0, 0.0)
+	elif _acao == "limpar":
+		# Esfrega o balcão com o pano, em círculos.
+		alvo_ombro = Vector3(0.85 + 0.1 * sin(t * 2.2), 0.0, 0.16 + 0.12 * cos(t * 2.2))
+		alvo_cotovelo = Vector3(0.45, 0.0, 0.0)
+	elif _acao == "cafe":
+		# A cada 8 segundos, leva a xícara até a boca e toma um gole.
+		var ciclo := fmod(t, 8.0)
+		if ciclo > 5.5 and ciclo < 7.3:
+			alvo_ombro = Vector3(0.35, 0.0, 0.3)
+			alvo_cotovelo = Vector3(2.3, 0.0, 0.0)
+	ombro_d.rotation = ombro_d.rotation.lerp(alvo_ombro, k)
+	cotovelo_d.rotation = cotovelo_d.rotation.lerp(alvo_cotovelo, k)
+
+	if alvo_olhar == null:
 		return
 	# A cabeça gira (em Y) na direção do jogador, com limite.
 	var desejado := 0.0

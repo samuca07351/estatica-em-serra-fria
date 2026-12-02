@@ -181,7 +181,7 @@ func _combater() -> void:
 	# em outro canto, e às vezes atira um pouco ao lado.
 	var agora: Vector3 = elias.global_position
 	if agora.distance_to(_ultima_vista) > 1.5:
-		_reacao = _rng.randf_range(0.8, 1.4)
+		_reacao = _rng.randf_range(1.3, 2.1)
 		_desvio = Vector3(_rng.randf_range(-0.7, 0.7), _rng.randf_range(0.2, 0.6), 0.0) if _rng.randf() < 0.45 else Vector3.ZERO
 	_ultima_vista = agora
 	if _reacao > 0.0:
