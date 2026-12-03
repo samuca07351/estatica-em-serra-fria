@@ -1,11 +1,37 @@
 # Estática em Serra Fria
 
-Jogo 3D curto de mistério e terror em primeira pessoa, feito na game engine **Godot 4**, para a Parte 2 do trabalho de **Computação Gráfica (PUC Minas)**.
+`PPC-CC: PUC Poços de Caldas - Ciência da Computação`
 
-- **Aluno:** Samuel Batuira Ferreira Silva (Parte 2 feita individualmente, com autorização do professor)
-- **Opção escolhida:** Opção 2, tema livre com game engine (aplicação interativa simples)
-- **Engine:** Godot 4.7.2 (gratuita e de código aberto)
-- **Linguagem:** GDScript (a linguagem da Godot) e a linguagem de shaders da Godot (parecida com GLSL)
+`Disciplina: Computação Gráfica`
+
+`2026 - 2º semestre`
+
+## Integrante
+
+- Samuel Batuira Ferreira Silva (samuca07351 - samuelbatuira767@gmail.com)
+
+A Parte 1 é individual. A Parte 2, prevista para dupla, foi feita individualmente, com autorização do professor.
+
+## Professor
+
+- Will
+
+## Tarefa 4
+
+- **Parte 1 (2 pontos): modelagem no Blender**, feita na aula de 02/12. O arquivo editável está em [`src/parte1-blender/auladia2-1.blend`](src/parte1-blender/auladia2-1.blend). O `auladia2-1.blend1` ao lado é a cópia de segurança que o próprio Blender cria ao salvar.
+- **Parte 2 (+2 pontos extras): o jogo Estática em Serra Fria**, descrito no resto deste arquivo. Opção 2: tema livre com game engine (aplicação interativa simples). O projeto editável está em [`src/`](src) e o vídeo de demonstração em [`presentation/demonstracao.mp4`](presentation/demonstracao.mp4).
+
+## Ferramentas utilizadas
+
+- **Godot 4.7.2**: game engine gratuita e de código aberto, usada no jogo da Parte 2.
+- **GDScript**: a linguagem de programação da Godot, em que o jogo inteiro foi escrito, e a linguagem de shaders da Godot (parecida com GLSL), usada nos seis shaders próprios.
+- **Blender**: modelagem da Parte 1.
+- **ffmpeg**: conversão do vídeo de demonstração para MP4.
+- **Git e GitHub**: versionamento e entrega.
+
+## Parte 2: Estática em Serra Fria
+
+Jogo 3D curto de mistério e terror em primeira pessoa, feito na game engine **Godot 4**.
 
 ![O homem que ri, no quarto das cortinas](presentation/capturas/tiroteio.jpg)
 
@@ -127,7 +153,11 @@ README.md                      este arquivo
 presentation/
   demonstracao.mp4             vídeo de demonstração
   capturas/                    imagens do jogo usadas neste README
-src/                           projeto Godot (arquivos editáveis)
+src/                           arquivos editáveis: o projeto Godot da Parte 2 e o arquivo do Blender da Parte 1
+  parte1-blender/
+    auladia2-1.blend           Parte 1: modelagem feita no Blender na aula de 02/12
+    auladia2-1.blend1          cópia de segurança que o Blender cria ao salvar
+    .gdignore                  faz a Godot ignorar esta pasta ao abrir o projeto
   project.godot                configuração do projeto
   icon.svg                     ícone
   cenas/

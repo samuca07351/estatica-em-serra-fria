@@ -1,3 +1,5 @@
-# Texto com fim de linha LF (padrão do Godot); vídeo como binário.
+# Texto com fim de linha LF (padrão do Godot); vídeo e arquivos do Blender como binário.
 * text=auto eol=lf
 *.mp4 binary
+*.blend binary
+*.blend1 binary
